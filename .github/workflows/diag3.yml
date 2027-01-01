@@ -1,0 +1,26 @@
+name: diag3
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: EasyTier wss 诊断
+        run: |
+          echo "===== dns ====="
+          getent hosts easytier-web-example.zkf.workers.dev || echo "FAIL workers.dev"
+          getent hosts public.easytier.cn || echo "FAIL easytier.cn"
+          mkdir -p /tmp/et
+          curl -fsSL -o /tmp/et/et.zip https://github.com/EasyTier/EasyTier/releases/download/v2.7.2/easytier-linux-x86_64-v2.7.2.zip
+          cd /tmp/et && unzip -oq et.zip
+          ET=/tmp/et/easytier-linux-x86_64
+          sudo -E $ET/easytier-core --network-name darling-net --network-secret darling-free-net --dhcp --rpc-portal 127.0.0.1:15888 --peers wss://easytier-web-example.zkf.workers.dev > /tmp/et.log 2>&1 &
+          sleep 40
+          echo "===== peer ====="
+          sudo $ET/easytier-cli -p 127.0.0.1:15888 peer || true
+          echo "===== et.log 网络相关 ====="
+          sudo grep -iE "error|warn|connect|peer" /tmp/et.log | head -20 || true
+          echo "DIAG3 DONE"

@@ -51,7 +51,7 @@ jobs:
               except Exception: pass
           print(' '.join(list(dict.fromkeys(nodes))[:20]))
           ")
-          PEERS="tcp://public.easytier.top:11010 $PEERS"
+          PEERS="wss://easytier-web-example.zkf.workers.dev tcp://public.easytier.cn:11010 $PEERS"
           echo "peers: $PEERS"
           sudo -E $ET_BIN --network-name darling-net --network-secret darling-free-net --dhcp --rpc-portal 127.0.0.1:15888 --peers $PEERS --instance-name githubpc > /tmp/et.log 2>&1 &
           sleep 15
@@ -128,7 +128,7 @@ jobs:
               } catch {}
             }
           } catch {}
-          $uniq = @('tcp://public.easytier.top:11010') + @($peers | Select-Object -Unique | Select-Object -First 20)
+          $uniq = @('wss://easytier-web-example.zkf.workers.dev','tcp://public.easytier.cn:11010') + @($peers | Select-Object -Unique | Select-Object -First 20)
           Start-Process -FilePath "$($env:ET_DIR)\easytier-core.exe" -ArgumentList @(
             "--network-name","darling-net","--network-secret","darling-free-net",
             "--dhcp","--rpc-portal","127.0.0.1:15888","--instance-name","githubpc",
@@ -201,7 +201,7 @@ jobs:
               except Exception: pass
           print(' '.join(list(dict.fromkeys(nodes))[:20]))
           ")
-          PEERS="tcp://public.easytier.top:11010 $PEERS"
+          PEERS="wss://easytier-web-example.zkf.workers.dev tcp://public.easytier.cn:11010 $PEERS"
           echo "peers: $PEERS"
           sudo -E $ET_BIN --network-name darling-net --network-secret darling-free-net --dhcp --rpc-portal 127.0.0.1:15888 --peers $PEERS --instance-name githubpc > /tmp/et.log 2>&1 &
           sleep 15

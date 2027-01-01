@@ -29,8 +29,8 @@ jobs:
       - name: 安装 darling-net 组网引擎
         run: |
           mkdir -p /tmp/et
-          curl -fsSL -o /tmp/et/et.tar.gz https://github.com/EasyTier/EasyTier/releases/download/v2.7.2/easytier-linux-x86_64-v2.7.2.tar.gz || true
-          tar -xzf /tmp/et/et.tar.gz -C /tmp/et || true
+          curl -fsSL -o /tmp/et/et.zip https://github.com/EasyTier/EasyTier/releases/download/v2.7.2/easytier-linux-x86_64-v2.7.2.zip
+          cd /tmp/et && unzip -o et.zip
           ET_DIR=$(find /tmp/et -maxdepth 1 -type d -name 'easytier*' | head -1)
           if [ -z "$ET_DIR" ]; then echo "EasyTier download failed"; exit 1; fi
           echo "ET_BIN=$ET_DIR/easytier-core" >> $GITHUB_ENV

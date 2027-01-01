@@ -16,16 +16,6 @@ jobs:
   linux:
     if: inputs.os == 'linux'
     runs-on: ubuntu-latest
-    timeout-minutes: 355
-    steps:
-      - uses: actions/checkout@v4
-      - name: 安装桌面与 VNC
-        run: |
-          sudo apt-get update -qq
-jobs:
-  linux:
-    if: inputs.os == 'linux'
-    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - run: echo "os=${{ inputs.os }}"

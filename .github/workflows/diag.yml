@@ -1,0 +1,27 @@
+name: diag
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: 组网诊断
+        run: |
+          mkdir -p /tmp/et
+          curl -fsSL -o /tmp/et/et.zip https://github.com/EasyTier/EasyTier/releases/download/v2.7.2/easytier-linux-x86_64-v2.7.2.zip
+          cd /tmp/et && unzip -o et.zip
+          ET=/tmp/et/easytier-linux-x86_64
+          sudo -E $ET/easytier-core --network-name darling-net --network-secret darling-free-net --dhcp --rpc-portal 127.0.0.1:15888 --peers tcp://public.easytier.top:11010 > /tmp/et.log 2>&1 &
+          sleep 30
+          echo "===== node info ====="
+          sudo $ET/easytier-cli -p 127.0.0.1:15888 node info || true
+          echo "===== route ====="
+          sudo $ET/easytier-cli -p 127.0.0.1:15888 route || true
+          echo "===== peer ====="
+          sudo $ET/easytier-cli -p 127.0.0.1:15888 peer || true
+          echo "===== et.log ====="
+          sudo tail -30 /tmp/et.log || true
+          echo "DIAG DONE"

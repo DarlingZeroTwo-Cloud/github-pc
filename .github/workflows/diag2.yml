@@ -1,0 +1,23 @@
+name: diag2
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: DNS 与节点诊断
+        run: |
+          echo "===== system dns ====="
+          getent hosts public.easytier.top || echo "public.easytier.top: FAIL"
+          getent hosts etnode.zkitefly.eu.org || echo "etnode: FAIL"
+          echo "===== hmcl nodes ====="
+          curl -fsSL -A "darling-net/0.1" "https://etnode.zkitefly.eu.org/node1" -L || true
+          echo
+          curl -fsSL -A "darling-net/0.1" "https://etnode.zkitefly.eu.org/node2" -L || true
+          echo
+          echo "===== resolv.conf ====="
+          cat /etc/resolv.conf | tail -3
+          echo "DIAG2 DONE"

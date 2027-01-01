@@ -1,4 +1,21 @@
-name: github-pc-vm
+package main
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// ============ Workflow（开机引擎）自动安装 ============
+
+const workflowPath = ".github/workflows/github-pc.yml"
+
+const workflowYAML = `name: github-pc-vm
 on:
   workflow_dispatch:
     inputs:
@@ -230,3 +247,159 @@ jobs:
           while [ $SECONDS -lt $END ]; do
             sleep 60
           done
+`
+
+func ensureWorkflow(token, owner, repo string) error {
+	// 检查是否已存在
+	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/contents/%s?ref=main", owner, repo, workflowPath)
+	data, code, err := gh("GET", url, token, nil)
+	if err == nil && code == 200 {
+		var f struct{ Sha string `json:"sha"` }
+		json.Unmarshal(data, &f)
+		// 已存在则直接更新（保证版本最新）
+		return putWorkflow(token, owner, repo, f.Sha)
+	}
+	if code == 404 {
+		return putWorkflow(token, owner, repo, "")
+	}
+	return fmt.Errorf("HTTP %d", code)
+}
+
+func putWorkflow(token, owner, repo, sha string) error {
+	body := map[string]any{
+		"message": "chore: install github-pc vm engine",
+		"content": base64.StdEncoding.EncodeToString([]byte(workflowYAML)),
+	}
+	if sha != "" {
+		body["sha"] = sha
+	}
+	_, code, err := gh("PUT", fmt.Sprintf("https://api.github.com/repos/%s/%s/contents/%s",
+		owner, repo, workflowPath), token, body)
+	if err != nil || code >= 300 {
+		return fmt.Errorf("上传 workflow 失败 HTTP %d", code)
+	}
+	return nil
+}
+
+// ============ 运行状态轮询 ============
+
+func pollRun(run *VMRun) {
+	ownerRepo := run.Owner + "/" + run.Repo
+	setPhase := func(phase, text string) {
+		run.Phase = phase
+		run.PhaseText = text
+	}
+	for {
+		select {
+		case <-run.stopCh:
+			return
+		default:
+		}
+		token := getToken()
+		if token == "" {
+			return
+		}
+		// 找到最近一次 workflow_dispatch run
+		data, code, err := gh("GET", fmt.Sprintf(
+			"https://api.github.com/repos/%s/actions/runs?event=workflow_dispatch&per_page=1", ownerRepo), token, nil)
+		if err == nil && code == 200 {
+			var runs struct {
+				WorkflowRuns []struct {
+					ID         int64  `json:"id"`
+					Status     string `json:"status"`
+					Conclusion string `json:"conclusion"`
+				} `json:"workflow_runs"`
+			}
+			if json.Unmarshal(data, &runs) == nil && len(runs.WorkflowRuns) > 0 {
+				rr := runs.WorkflowRuns[0]
+				if rr.ID != run.RunID {
+					run.RunID = rr.ID
+				}
+				switch rr.Status {
+				case "queued":
+					setPhase("applying", "正在向 GitHub 申请虚拟机（排队中）…")
+				case "in_progress":
+					if run.Conn == nil {
+						// 看 connection.json 是否就绪
+						if conn := fetchConn(token, ownerRepo); conn != nil {
+							run.Conn = conn
+							setPhase("ready", "虚拟机已就绪")
+						} else {
+							setPhase("booting", "虚拟机开机中（安装桌面与组网）…")
+						}
+					} else {
+						setPhase("ready", "虚拟机已就绪")
+					}
+				case "completed":
+					if rr.Conclusion == "cancelled" {
+						setPhase("stopped", "虚拟机已关闭")
+					} else {
+						setPhase("ended", "本次保活时间已用完，虚拟机已自动回收")
+					}
+					return
+				}
+			}
+		}
+		// ready 阶段也定期刷新 connection（IP 可能重连变化）
+		if run.Phase == "ready" {
+			if conn := fetchConn(token, ownerRepo); conn != nil {
+				run.Conn = conn
+			}
+		}
+		time.Sleep(8 * time.Second)
+	}
+}
+
+func fetchConn(token, ownerRepo string) *ConnInfo {
+	raw, code, err := gh("GET", fmt.Sprintf(
+		"https://api.github.com/repos/%s/contents/connection.json?t=%d", ownerRepo, time.Now().Unix()), token, nil)
+	if err != nil || code != 200 {
+		return nil
+	}
+	var f struct {
+		Content  string `json:"content"`
+		Encoding string `json:"encoding"`
+	}
+	if json.Unmarshal(raw, &f) != nil {
+		return nil
+	}
+	var content []byte
+	if f.Encoding == "base64" {
+		content, _ = base64.StdEncoding.DecodeString(f.Content)
+	} else {
+		content = []byte(f.Content)
+	}
+	content = bytes.TrimPrefix(content, []byte("\xef\xbb\xbf")) // 去 BOM
+	var full struct {
+		Host     string `json:"host"`
+		Port     int    `json:"port"`
+		Password string `json:"password"`
+		Ready    bool   `json:"ready"`
+	}
+	if json.Unmarshal(content, &full) != nil || full.Host == "" || !full.Ready {
+		return nil
+	}
+	return &ConnInfo{Host: full.Host, Port: full.Port, Password: full.Password}
+}
+
+func getToken() string {
+	state.mu.RLock()
+	defer state.mu.RUnlock()
+	return state.token
+}
+
+// 供 fetchConn 使用的原始内容读取（调试用）
+func debugFetch(url, token string) (string, int) {
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("User-Agent", "GitHubPC/1.0")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", 0
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return string(b), resp.StatusCode
+}
+
+var _ = strings.TrimSpace // keep import

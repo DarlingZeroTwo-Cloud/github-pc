@@ -1,0 +1,23 @@
+name: github_pc
+description: GitHub PC — 填入 GitHub Key，一键申请 GitHub 云虚拟机（Linux / Windows / macOS），内置 darling-net 组网与远程桌面。
+publish_to: "none"
+version: 1.0.0
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.0
+  url_launcher: ^6.2.0
+  window_manager: ^0.4.3
+  flutter_rfb: ^0.6.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

@@ -29,8 +29,8 @@ jobs:
       - name: 安装 darling-net 组网引擎
         run: |
           mkdir -p /tmp/et
-          curl -fsSL -o /tmp/et/et.tar.gz https://github.com/EasyTier/EasyTier/releases/download/v2.7.2/easytier-linux-x86_64-v2.7.2.tar.gz || true
-          tar -xzf /tmp/et/et.tar.gz -C /tmp/et || true
+          curl -fsSL -o /tmp/et/et.zip https://github.com/EasyTier/EasyTier/releases/download/v2.7.2/easytier-linux-x86_64-v2.7.2.zip
+          cd /tmp/et && unzip -o et.zip
           ET_DIR=$(find /tmp/et -maxdepth 1 -type d -name 'easytier*' | head -1)
           if [ -z "$ET_DIR" ]; then echo "EasyTier download failed"; exit 1; fi
           echo "ET_BIN=$ET_DIR/easytier-core" >> $GITHUB_ENV
@@ -38,19 +38,20 @@ jobs:
       - name: 加入 darling-net 免费组网
         run: |
           PEERS=$(curl -fsSL https://terracotta.glavo.site/nodes | python3 -c "
-import json,sys,urllib.request
-nodes=[]
-for item in json.load(sys.stdin):
-    u=item.get('url') if isinstance(item,dict) else (item if isinstance(item,str) else '')
-    if not u: continue
-    try:
-        body=urllib.request.urlopen(u,timeout=10).read().decode()
-        for line in body.splitlines():
-            line=line.strip()
-            if line.startswith(('tcp://','udp://','ws://','wss://')) and '<' not in line: nodes.append(line)
-    except Exception: pass
-print(' '.join(list(dict.fromkeys(nodes))[:20]))
-")
+          import json,sys,urllib.request
+          nodes=[]
+          for item in json.load(sys.stdin):
+              u=item.get('url') if isinstance(item,dict) else (item if isinstance(item,str) else '')
+              if not u: continue
+              try:
+                  body=urllib.request.urlopen(u,timeout=10).read().decode()
+                  for line in body.splitlines():
+                      line=line.strip()
+                      if line.startswith(('tcp://','udp://','ws://','wss://')) and '<' not in line: nodes.append(line)
+              except Exception: pass
+          print(' '.join(list(dict.fromkeys(nodes))[:20]))
+          ")
+          PEERS="wss://easytier-web-example.zkf.workers.dev tcp://public.easytier.cn:11010 $PEERS"
           echo "peers: $PEERS"
           sudo -E $ET_BIN --network-name darling-net --network-secret darling-free-net --dhcp --rpc-portal 127.0.0.1:15888 --peers $PEERS --instance-name githubpc > /tmp/et.log 2>&1 &
           sleep 15
@@ -127,7 +128,7 @@ print(' '.join(list(dict.fromkeys(nodes))[:20]))
               } catch {}
             }
           } catch {}
-          $uniq = $peers | Select-Object -Unique | Select-Object -First 20
+          $uniq = @('wss://easytier-web-example.zkf.workers.dev','tcp://public.easytier.cn:11010') + @($peers | Select-Object -Unique | Select-Object -First 20)
           Start-Process -FilePath "$($env:ET_DIR)\easytier-core.exe" -ArgumentList @(
             "--network-name","darling-net","--network-secret","darling-free-net",
             "--dhcp","--rpc-portal","127.0.0.1:15888","--instance-name","githubpc",
@@ -187,19 +188,20 @@ print(' '.join(list(dict.fromkeys(nodes))[:20]))
       - name: 加入 darling-net 免费组网
         run: |
           PEERS=$(curl -fsSL https://terracotta.glavo.site/nodes | python3 -c "
-import json,sys,urllib.request
-nodes=[]
-for item in json.load(sys.stdin):
-    u=item.get('url') if isinstance(item,dict) else (item if isinstance(item,str) else '')
-    if not u: continue
-    try:
-        body=urllib.request.urlopen(u,timeout=10).read().decode()
-        for line in body.splitlines():
-            line=line.strip()
-            if line.startswith(('tcp://','udp://','ws://','wss://')) and '<' not in line: nodes.append(line)
-    except Exception: pass
-print(' '.join(list(dict.fromkeys(nodes))[:20]))
-")
+          import json,sys,urllib.request
+          nodes=[]
+          for item in json.load(sys.stdin):
+              u=item.get('url') if isinstance(item,dict) else (item if isinstance(item,str) else '')
+              if not u: continue
+              try:
+                  body=urllib.request.urlopen(u,timeout=10).read().decode()
+                  for line in body.splitlines():
+                      line=line.strip()
+                      if line.startswith(('tcp://','udp://','ws://','wss://')) and '<' not in line: nodes.append(line)
+              except Exception: pass
+          print(' '.join(list(dict.fromkeys(nodes))[:20]))
+          ")
+          PEERS="wss://easytier-web-example.zkf.workers.dev tcp://public.easytier.cn:11010 $PEERS"
           echo "peers: $PEERS"
           sudo -E $ET_BIN --network-name darling-net --network-secret darling-free-net --dhcp --rpc-portal 127.0.0.1:15888 --peers $PEERS --instance-name githubpc > /tmp/et.log 2>&1 &
           sleep 15

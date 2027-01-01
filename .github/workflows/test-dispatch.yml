@@ -1,0 +1,16 @@
+name: dispatch-test
+on:
+  workflow_dispatch:
+    inputs:
+      hello:
+        description: 'test'
+        required: false
+        default: 'x'
+permissions:
+  contents: write
+jobs:
+  noop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo hi

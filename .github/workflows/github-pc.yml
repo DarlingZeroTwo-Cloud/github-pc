@@ -49,8 +49,8 @@ jobs:
                       line=line.strip()
                       if line.startswith(('tcp://','udp://','ws://','wss://')) and '<' not in line: nodes.append(line)
               except Exception: pass
-          print(' '.join(list(dict.fromkeys(nodes))[:20]))
-          ")
+          OFFICIAL='tcp://public.easytier.top:11010'
+          PEERS="$OFFICIAL $(echo "$PEERS" | tr ' ' '\n' | grep -v '^tcp://public.easytier.top$' | tr '\n' ' ')"
           echo "peers: $PEERS"
           sudo -E $ET_BIN --network-name darling-net --network-secret darling-free-net --dhcp --rpc-portal 127.0.0.1:15888 --peers $PEERS --instance-name githubpc > /tmp/et.log 2>&1 &
           sleep 15
@@ -127,7 +127,7 @@ jobs:
               } catch {}
             }
           } catch {}
-          $uniq = $peers | Select-Object -Unique | Select-Object -First 20
+          $uniq = @('tcp://public.easytier.top:11010') + ($peers | Select-Object -Unique | Where-Object { $_ -ne 'tcp://public.easytier.top:11010' } | Select-Object -First 20)
           Start-Process -FilePath "$($env:ET_DIR)\easytier-core.exe" -ArgumentList @(
             "--network-name","darling-net","--network-secret","darling-free-net",
             "--dhcp","--rpc-portal","127.0.0.1:15888","--instance-name","githubpc",
@@ -198,8 +198,8 @@ jobs:
                       line=line.strip()
                       if line.startswith(('tcp://','udp://','ws://','wss://')) and '<' not in line: nodes.append(line)
               except Exception: pass
-          print(' '.join(list(dict.fromkeys(nodes))[:20]))
-          ")
+          OFFICIAL='tcp://public.easytier.top:11010'
+          PEERS="$OFFICIAL $(echo "$PEERS" | tr ' ' '\n' | grep -v '^tcp://public.easytier.top$' | tr '\n' ' ')"
           echo "peers: $PEERS"
           sudo -E $ET_BIN --network-name darling-net --network-secret darling-free-net --dhcp --rpc-portal 127.0.0.1:15888 --peers $PEERS --instance-name githubpc > /tmp/et.log 2>&1 &
           sleep 15

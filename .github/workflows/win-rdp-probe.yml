@@ -17,9 +17,8 @@ jobs:
           echo "TS_IP=$((& $TS ip -4).Trim())"
           echo "=== RDP 服务 ==="
           Set-Service -Name TermService -StartupType Automatic
-          Start-Service -Name TermService -ErrorAction SilentlyContinue
+          Start-Service -Name TermService
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Value 0
-          (Get-WmiObject Win32_TerminalServiceSetting -Namespace root\cimv2\TerminalServices).SetAllowTSConnections(1,1) | Out-Null
           echo "=== 防火墙放行 3389 ==="
           Enable-NetFirewallRule -DisplayGroup 'Remote Desktop' -ErrorAction SilentlyContinue
           netsh advfirewall firewall add rule name="Allow RDP 3389" dir=in action=allow protocol=TCP localport=3389 | Out-Null
@@ -28,5 +27,7 @@ jobs:
           echo "=== 自检 3389 ==="
           Test-NetConnection -ComputerName 127.0.0.1 -Port 3389 | Select-Object TcpTestSucceeded
           Get-Service TermService | Select-Object Status,Name
-          echo "=== 保活 5 分钟 ==="
-          Start-Sleep -Seconds 300
+          echo "=== Windows 侧反向 ping 本机 ==="
+          & $TS ping 100.74.204.21
+          echo "=== 保活 6 分钟 ==="
+          Start-Sleep -Seconds 360

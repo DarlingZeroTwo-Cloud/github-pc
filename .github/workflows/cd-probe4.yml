@@ -1,0 +1,25 @@
+name: cd-probe4
+on:
+  workflow_dispatch:
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: exact
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libpulse0 libxkbcommon-x11-0 >/dev/null 2>&1 || true
+          curl -fSL -m 180 -o /tmp/cd.deb "https://github.com/kunkundi/crossdesk/releases/download/v1.7.14-1-20261228/crossdesk-linux-amd64-v1.7.14-1-20261228.deb"
+          dpkg-deb -x /tmp/cd.deb /tmp/cdx
+          export LD_LIBRARY_PATH=/tmp/cdx/usr/lib/crossdesk
+          BIN=/tmp/cdx/usr/lib/crossdesk/crossdesk-bin
+          echo "=== ldd check ==="
+          ldd $BIN | grep "not found" || echo "ALL LIBS OK"
+          Xvfb :99 -screen 0 1920x1080x24 >/dev/null 2>&1 &
+          sleep 2
+          ( while true; do sleep 60; done ) | DISPLAY=:99 $BIN --headless --headless-display :99 > /tmp/cd.log 2>&1 &
+          sleep 12
+          echo "=== CD LOG ==="
+          tail -30 /tmp/cd.log
+          echo "=== status ==="
+          $BIN --device-status

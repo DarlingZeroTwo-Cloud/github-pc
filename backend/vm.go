@@ -232,12 +232,15 @@ func fetchConn(token, ownerRepo string, dispatchAt time.Time) *ConnInfo {
 	}
 	content = []byte(strings.TrimPrefix(string(content), "\xef\xbb\xbf"))
 	var full struct {
-		Host       string `json:"host"`
-		Port       int    `json:"port"`
-		Password   string `json:"password"`
-		RunnerPeer string `json:"runner_peer"`
-		Ready      bool   `json:"ready"`
-		StartedAt  string `json:"started_at"`
+		Host              string `json:"host"`
+		Port              int    `json:"port"`
+		Password          string `json:"password"`
+		RunnerPeer        string `json:"runner_peer"`
+		Ready             bool   `json:"ready"`
+		StartedAt         string `json:"started_at"`
+		Protocol          string `json:"protocol"`
+		CrossDeskID       string `json:"crossdesk_id"`
+		CrossDeskPassword string `json:"crossdesk_password"`
 	}
 	if json.Unmarshal(content, &full) != nil || full.Host == "" || !full.Ready {
 		return nil
@@ -250,7 +253,9 @@ func fetchConn(token, ownerRepo string, dispatchAt time.Time) *ConnInfo {
 		}
 	}
 	return &ConnInfo{Host: full.Host, Port: full.Port, Password: full.Password,
-		RunnerPeer: full.RunnerPeer, StartedAt: full.StartedAt}
+		RunnerPeer: full.RunnerPeer, StartedAt: full.StartedAt,
+		Protocol: full.Protocol, CrossDeskID: full.CrossDeskID,
+		CrossDeskPassword: full.CrossDeskPassword}
 }
 
 func getToken() string {

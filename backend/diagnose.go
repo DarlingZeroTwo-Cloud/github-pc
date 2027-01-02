@@ -168,19 +168,47 @@ func diagnoseAll(token string) ([]CheckItem, string) {
 		json.Unmarshal(cres.Body, &f)
 		b, _ := base64.StdEncoding.DecodeString(f.Content)
 		var c struct {
-			Host string `json:"host"`
-			Port int    `json:"port"`
+			Host     string `json:"host"`
+			Port     int    `json:"port"`
+			Protocol string `json:"protocol"`
 		}
 		json.Unmarshal(b, &c)
-		addCheck(&checks, "虚拟机连接信息", c.Host != "", fmt.Sprintf("%s:%d", c.Host, c.Port))
+		addCheck(&checks, "虚拟机连接信息", c.Host != "", fmt.Sprintf("%s:%d (%s)", c.Host, c.Port, c.Protocol))
 		if c.Host != "" {
-			conn, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", c.Host, c.Port), 3*time.Second)
+			target := fmt.Sprintf("%s:%d", c.Host, c.Port)
+			var conn net.Conn
+			var err error
+			if c.Protocol == "rdp" {
+				// 经本机 Tailscale userspace SOCKS5 探测
+				conn, err = net.DialTimeout("tcp", "127.0.0.1:"+tsSocksPort, 3*time.Second)
+				if err == nil {
+					conn.Write([]byte{0x05, 0x01, 0x00})
+					buf := make([]byte, 2)
+					_, err = conn.Read(buf)
+					if err == nil {
+						ip := net.ParseIP(c.Host).To4()
+						if ip == nil {
+							err = fmt.Errorf("非 IPv4 tailnet 地址: %s", c.Host)
+						} else {
+							req := append([]byte{0x05, 0x01, 0x00, 0x01}, ip...)
+							req = append(req, byte(c.Port>>8), byte(c.Port))
+							_, err = conn.Write(req)
+							if err == nil {
+								rb := make([]byte, 10)
+								_, err = conn.Read(rb)
+							}
+						}
+					}
+				}
+			} else {
+				conn, err = net.DialTimeout("tcp", target, 3*time.Second)
+			}
 			if err == nil {
 				conn.Close()
-				addCheck(&checks, "到虚拟机的远程桌面通道", true, "可连接")
+				addCheck(&checks, "到虚拟机的远程桌面通道", true, "可连接 ("+c.Protocol+")")
 			} else {
 				addCheck(&checks, "到虚拟机的远程桌面通道", false,
-					fmt.Sprintf("无法直连 %s:%d（%v）——公共中继跨区不通，需部署 darling-net 专属中继", c.Host, c.Port, err))
+					fmt.Sprintf("无法连接 %s (%s)：%v", target, c.Protocol, err))
 			}
 		}
 	} else {

@@ -21,9 +21,11 @@ type ConnInfo struct {
 	Password          string `json:"password"`
 	RunnerPeer        string `json:"runner_peer,omitempty"`
 	StartedAt         string `json:"started_at,omitempty"`
-	Protocol          string `json:"protocol,omitempty"`            // vnc | crossdesk
+	Protocol          string `json:"protocol,omitempty"`            // vnc | crossdesk | rdp
 	CrossDeskID       string `json:"crossdesk_id,omitempty"`        // 9 位设备 ID
 	CrossDeskPassword string `json:"crossdesk_password,omitempty"`  // 6 位连接密码
+	OS                string `json:"os,omitempty"`                  // linux | windows | macos
+	Username          string `json:"username,omitempty"`            // RDP 用户名
 }
 
 type VMRun struct {
@@ -459,17 +461,28 @@ func restoreActiveVM() {
 	if conn == nil || conn.Host == "" {
 		return
 	}
-	c, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", conn.Host, conn.Port), 3*time.Second)
-	if err != nil {
-		return
+	if conn.Protocol == "rdp" {
+		// RDP 模式经 Tailscale userspace SOCKS5 检测，避免直连 tailnet IP 失败
+		if err := ensureTailscale(); err != nil {
+			return
+		}
+	} else {
+		c, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", conn.Host, conn.Port), 3*time.Second)
+		if err != nil {
+			return
+		}
+		c.Close()
 	}
-	c.Close()
 	started, err := time.Parse(time.RFC3339, conn.StartedAt)
 	if err != nil {
 		started = time.Now()
 	}
+	vmOS := conn.OS
+	if vmOS == "" {
+		vmOS = "linux"
+	}
 	run := &VMRun{
-		Owner: "DarlingZeroTwo-Cloud", Repo: "github-pc", OS: "linux",
+		Owner: "DarlingZeroTwo-Cloud", Repo: "github-pc", OS: vmOS,
 		Phase: "ready", PhaseText: "虚拟机已就绪，可以连接桌面", Conn: conn,
 		StartedAt: started, StopAt: started.Add(330 * time.Minute), KeepaliveMin: 330,
 		stopCh: make(chan struct{}),
@@ -502,6 +515,7 @@ func main() {
 	mux.HandleFunc("/api/net/status", handleNetStatus)
 	mux.HandleFunc("/api/diagnose", handleDiagnose)
 	mux.HandleFunc("/api/crossdesk/launch", handleCrossDeskLaunch)
+	mux.HandleFunc("/api/rdp/launch", handleRDPLaunch)
 	mux.HandleFunc("/api/ping", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]string{"pong": "github-pc-backend", "version": "2.0"})
 	})

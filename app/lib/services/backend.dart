@@ -119,6 +119,10 @@ class Backend {
   Future<Map<String, dynamic>> diagnose() => _get('/api/diagnose');
 
   Future<Map<String, dynamic>> netStatus() => _get('/api/net/status');
+
+  /// 自动部署并拉起 CrossDesk 客户端，填入 ID + 密码直连远端桌面
+  Future<Map<String, dynamic>> launchCrossDesk(String id, String password) =>
+      _post('/api/crossdesk/launch', {'id': id, 'password': password});
 }
 
 class BackendError implements Exception {

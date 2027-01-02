@@ -405,3 +405,50 @@ func easytierIP() string {
 }
 
 var _ = syscall.Getpid // keep import
+
+// localPeerURI 读取本机公网 IP，生成供 GitHub runner 反向直连打洞的 EasyTier 节点地址
+func localPeerURI() string {
+	for _, cli := range cliCandidates() {
+		if !fileExists(cli) {
+			continue
+		}
+		out, err := exec.Command(cli, "-p", "127.0.0.1:15888", "node", "info").Output()
+		if err != nil {
+			continue
+		}
+		re := regexp.MustCompile(`Public IPv4\s*\|\s*(\d{1,3}(?:\.\d{1,3}){3})`)
+		m := re.FindStringSubmatch(string(out))
+		if len(m) == 2 && m[1] != "" && !strings.HasPrefix(m[1], "10.") &&
+			!strings.HasPrefix(m[1], "192.168.") && !strings.HasPrefix(m[1], "172.") {
+			return fmt.Sprintf("tcp://%s:11010 udp://%s:11010 quic://%s:11012", m[1], m[1], m[1])
+		}
+	}
+	return ""
+}
+
+// connectRunnerPeers 将 GitHub runner 的公网节点地址动态加入本机组网连接器，完成 NAT 打洞直连
+func connectRunnerPeers(peerList string) {
+	for _, cli := range cliCandidates() {
+		if !fileExists(cli) {
+			continue
+		}
+		const portal = "127.0.0.1:15888"
+		existingOut, err := exec.Command(cli, "-p", portal, "connector", "list").Output()
+		if err != nil {
+			continue
+		}
+		existing := string(existingOut)
+		for _, u := range strings.Fields(peerList) {
+			if !strings.Contains(u, "://") || strings.Contains(existing, u) {
+				continue
+			}
+			out, err := exec.Command(cli, "-p", portal, "connector", "add", u).CombinedOutput()
+			if err == nil {
+				fmt.Println("[net] added runner connector:", u)
+			} else {
+				fmt.Println("[net] connector add failed:", u, strings.TrimSpace(string(out)))
+			}
+		}
+		return
+	}
+}

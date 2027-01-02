@@ -15,9 +15,10 @@ import (
 // ============ 全局状态 ============
 
 type ConnInfo struct {
-	Host     string `json:"host"`
-	Port     int    `json:"port"`
-	Password string `json:"password"`
+	Host       string `json:"host"`
+	Port       int    `json:"port"`
+	Password   string `json:"password"`
+	RunnerPeer string `json:"runner_peer,omitempty"`
 }
 
 type VMRun struct {
@@ -142,7 +143,9 @@ func fail(w http.ResponseWriter, code int, errs ...string) {
 
 // POST /api/login {"key": "..."}
 func handleLogin(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Key string `json:"key"` }
+	var req struct {
+		Key string `json:"key"`
+	}
 	json.NewDecoder(r.Body).Decode(&req)
 	key := strings.TrimSpace(req.Key)
 	if key == "" {
@@ -154,7 +157,9 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, fmt.Sprintf("Key 无效或网络错误（HTTP %d）：%s", res.Status, res.APIErr))
 		return
 	}
-	var u struct{ Login string `json:"login"` }
+	var u struct {
+		Login string `json:"login"`
+	}
 	json.Unmarshal(res.Body, &u)
 	state.mu.Lock()
 	state.token = key
@@ -200,7 +205,9 @@ func handleCreateRepo(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req struct{ Name string `json:"name"` }
+	var req struct {
+		Name string `json:"name"`
+	}
 	json.NewDecoder(r.Body).Decode(&req)
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
@@ -220,7 +227,9 @@ func handleCreateRepo(w http.ResponseWriter, r *http.Request) {
 		fail(w, 502, msg)
 		return
 	}
-	var repo struct{ FullName string `json:"full_name"` }
+	var repo struct {
+		FullName string `json:"full_name"`
+	}
 	json.Unmarshal(res.Body, &repo)
 	writeJSON(w, 200, map[string]string{"full_name": repo.FullName})
 }
@@ -280,7 +289,9 @@ func handleVMStop(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req struct{ Repo string `json:"repo"` }
+	var req struct {
+		Repo string `json:"repo"`
+	}
 	json.NewDecoder(r.Body).Decode(&req)
 	state.mu.RLock()
 	run := state.vmRuns[strings.TrimSpace(req.Repo)]
@@ -383,7 +394,9 @@ func loadSavedToken() {
 	}
 	res := ghFull("GET", "https://api.github.com/user", key, nil)
 	if res.Err == nil && res.Status == 200 {
-		var u struct{ Login string `json:"login"` }
+		var u struct {
+			Login string `json:"login"`
+		}
 		json.Unmarshal(res.Body, &u)
 		state.mu.Lock()
 		state.token = key

@@ -36,6 +36,7 @@ func startVMAsync(run *VMRun, token string) {
 			"inputs": map[string]any{
 				"os":                run.OS,
 				"keepalive_minutes": fmt.Sprintf("%d", run.KeepaliveMin),
+				"local_peer":        localPeerURI(),
 			},
 		})
 	if dres.Err != nil || dres.Status != 204 {
@@ -150,7 +151,10 @@ func pollRun(run *VMRun, dispatchAt time.Time) {
 				case "queued":
 					run.setPhase("applying", "正在排队等待 GitHub 分配虚拟机…")
 				case "in_progress":
-					if conn := fetchConn(token, ownerRepo); conn != nil {
+					if conn := fetchConn(token, ownerRepo, dispatchAt); conn != nil {
+						if conn.RunnerPeer != "" && (run.Conn == nil || run.Conn.RunnerPeer != conn.RunnerPeer) {
+							go connectRunnerPeers(conn.RunnerPeer)
+						}
 						run.Conn = conn
 						run.setPhase("ready", "虚拟机已就绪，可以连接桌面")
 					} else {
@@ -207,7 +211,7 @@ func collectFailureDiagnostics(run *VMRun, token string, runID int64, htmlURL st
 	}
 }
 
-func fetchConn(token, ownerRepo string) *ConnInfo {
+func fetchConn(token, ownerRepo string, dispatchAt time.Time) *ConnInfo {
 	raw, code, err := gh("GET", fmt.Sprintf(
 		"https://api.github.com/repos/%s/contents/connection.json?t=%d", ownerRepo, time.Now().Unix()), token, nil)
 	if err != nil || code != 200 {
@@ -228,15 +232,24 @@ func fetchConn(token, ownerRepo string) *ConnInfo {
 	}
 	content = []byte(strings.TrimPrefix(string(content), "\xef\xbb\xbf"))
 	var full struct {
-		Host     string `json:"host"`
-		Port     int    `json:"port"`
-		Password string `json:"password"`
-		Ready    bool   `json:"ready"`
+		Host       string `json:"host"`
+		Port       int    `json:"port"`
+		Password   string `json:"password"`
+		RunnerPeer string `json:"runner_peer"`
+		Ready      bool   `json:"ready"`
+		StartedAt  string `json:"started_at"`
 	}
 	if json.Unmarshal(content, &full) != nil || full.Host == "" || !full.Ready {
 		return nil
 	}
-	return &ConnInfo{Host: full.Host, Port: full.Port, Password: full.Password}
+	// 只认本次开机之后写入的连接信息，避免把上一次虚拟机的地址当成当前桌面
+	if full.StartedAt != "" {
+		if t, err := time.Parse(time.RFC3339, full.StartedAt); err == nil &&
+			t.Before(dispatchAt.Add(-30*time.Second)) {
+			return nil
+		}
+	}
+	return &ConnInfo{Host: full.Host, Port: full.Port, Password: full.Password, RunnerPeer: full.RunnerPeer}
 }
 
 func getToken() string {

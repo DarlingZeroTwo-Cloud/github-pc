@@ -14,6 +14,10 @@ on:
         description: '保活分钟数'
         required: false
         default: '330'
+      local_peer:
+        description: '本机 EasyTier 直连地址（可选，用于跨境 P2P 打洞）'
+        required: false
+        default: ''
 permissions:
   contents: write
 jobs:
@@ -56,6 +60,8 @@ jobs:
             NET_SECRET="darling-free-net"
             PEERS="wss://easytier-web-example.zkf.workers.dev tcp://public.easytier.cn:11010"
           fi
+          PEERS="$PEERS wss://easytier-web-example.zkf.workers.dev"
+          if [ -n '${{ inputs.local_peer }}' ]; then PEERS="$PEERS ${{ inputs.local_peer }}"; fi
           echo "peers: $PEERS"
           sudo -E $ET_BIN --network-name "$NET_NAME" --network-secret "$NET_SECRET" \
             --dhcp --rpc-portal 127.0.0.1:15888 --peers $PEERS --instance-name githubpc > /tmp/et.log 2>&1 &
@@ -75,9 +81,12 @@ jobs:
             if [ -n "$IP" ]; then ET_IP="$IP"; break; fi
             sleep 10
           done
-          echo "ET_IP=$ET_IP"
+          RUNNER_IP=$(curl -fsSL --max-time 8 https://api.ipify.org || true)
+          RUNNER_PEER=""
+          if [ -n "$RUNNER_IP" ]; then RUNNER_PEER="tcp://$RUNNER_IP:11010 udp://$RUNNER_IP:11010 quic://$RUNNER_IP:11012"; fi
+          echo "ET_IP=$ET_IP RUNNER_PEER=$RUNNER_PEER"
           cat > connection.json <<EOF
-          {"os":"linux","protocol":"vnc","host":"$ET_IP","port":5901,"password":"ghpc8888","ready":true,"note":"GitHub PC Linux 虚拟机","started_at":"$(date -u +%FT%TZ)"}
+          {"os":"linux","protocol":"vnc","host":"$ET_IP","port":5901,"password":"ghpc8888","ready":true,"runner_peer":"$RUNNER_PEER","note":"GitHub PC Linux 虚拟机","started_at":"$(date -u +%FT%TZ)"}
           EOF
           sed -i 's/^          //' connection.json
           git config user.name "github-actions"
@@ -128,6 +137,8 @@ jobs:
             $netSecret = $cfg.network_secret
             $peers = @($cfg.relay_nodes)
           }
+          $peers += 'wss://easytier-web-example.zkf.workers.dev'
+          if ('${{ inputs.local_peer }}') { $peers += ('${{ inputs.local_peer }}' -split ' ') }
           Write-Host "peers: $($peers -join ' ')"
           Start-Process -FilePath "$($env:ET_DIR)\easytier-core.exe" -ArgumentList @(
             "--network-name",$netName,"--network-secret",$netSecret,
@@ -145,8 +156,10 @@ jobs:
             } catch {}
             Start-Sleep -Seconds 10
           }
-          Write-Host "ET_IP=$etIp"
-          $obj = @{ os="windows"; protocol="vnc"; host=$etIp; port=5900; password="ghpc8888"; ready=$true;
+          $runnerIp = (Invoke-WebRequest -Uri "https://api.ipify.org" -UseBasicParsing -TimeoutSec 8).Content.Trim()
+          $runnerPeer = if ($runnerIp) { "tcp://" + $runnerIp + ":11010 udp://" + $runnerIp + ":11010 quic://" + $runnerIp + ":11012" } else { "" }
+          Write-Host "ET_IP=$etIp RUNNER_PEER=$runnerPeer"
+          $obj = @{ os="windows"; protocol="vnc"; host=$etIp; port=5900; password="ghpc8888"; ready=$true; runner_peer=$runnerPeer;
                     note="GitHub PC Windows 虚拟机"; started_at=(Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ") }
           $obj | ConvertTo-Json | Out-File -Encoding utf8 connection.json
           git config user.name "github-actions"
@@ -202,6 +215,8 @@ jobs:
             NET_SECRET="darling-free-net"
             PEERS="wss://easytier-web-example.zkf.workers.dev tcp://public.easytier.cn:11010"
           fi
+          PEERS="$PEERS wss://easytier-web-example.zkf.workers.dev"
+          if [ -n '${{ inputs.local_peer }}' ]; then PEERS="$PEERS ${{ inputs.local_peer }}"; fi
           echo "peers: $PEERS"
           sudo -E $ET_BIN --network-name "$NET_NAME" --network-secret "$NET_SECRET" \
             --dhcp --rpc-portal 127.0.0.1:15888 --peers $PEERS --instance-name githubpc > /tmp/et.log 2>&1 &
@@ -217,9 +232,12 @@ jobs:
             if [ -n "$IP" ]; then ET_IP="$IP"; break; fi
             sleep 10
           done
-          echo "ET_IP=$ET_IP"
+          RUNNER_IP=$(curl -fsSL --max-time 8 https://api.ipify.org || true)
+          RUNNER_PEER=""
+          if [ -n "$RUNNER_IP" ]; then RUNNER_PEER="tcp://$RUNNER_IP:11010 udp://$RUNNER_IP:11010 quic://$RUNNER_IP:11012"; fi
+          echo "ET_IP=$ET_IP RUNNER_PEER=$RUNNER_PEER"
           cat > connection.json <<EOF
-          {"os":"macos","protocol":"vnc","host":"$ET_IP","port":5900,"password":"ghpc8888","ready":true,"note":"GitHub PC macOS 虚拟机","started_at":"$(date -u +%FT%TZ)"}
+          {"os":"macos","protocol":"vnc","host":"$ET_IP","port":5900,"password":"ghpc8888","ready":true,"runner_peer":"$RUNNER_PEER","note":"GitHub PC macOS 虚拟机","started_at":"$(date -u +%FT%TZ)"}
           EOF
           sed -i '' 's/^          //' connection.json || sed -i 's/^          //' connection.json
           git config user.name "github-actions"
@@ -236,4 +254,3 @@ jobs:
             sleep 60
           done
 `
-

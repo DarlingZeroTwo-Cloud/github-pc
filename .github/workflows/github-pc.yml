@@ -70,13 +70,12 @@ jobs:
           sleep 3
       - name: 启动 CrossDesk 被控端（P2P + 硬件编码）
         run: |
-          sudo timeout 90 apt-get update -qq -o Acquire::http::Timeout=10 -o Acquire::Retries=1 || true
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libpulse0 libxkbcommon-x11-0 libslint0 || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libpulse0 libxkbcommon-x11-0 || true
           curl -fSL -m 180 -o /tmp/cd.deb "https://github.com/kunkundi/crossdesk/releases/download/v1.7.14-1-20261228/crossdesk-linux-amd64-v1.7.14-1-20261228.deb"
           dpkg-deb -x /tmp/cd.deb /tmp/cdx
           export LD_LIBRARY_PATH=/tmp/cdx/usr/lib/crossdesk
           BIN=/tmp/cdx/usr/lib/crossdesk/crossdesk-bin
-          ( while true; do sleep 60; done ) | DISPLAY=:1 $BIN --headless --headless-display :1 > /tmp/cd.log 2>&1 &
+          ( while true; do sleep 60; done ) | DISPLAY=:1 XAUTHORITY=$HOME/.Xauthority $BIN --headless --headless-display :1 > /tmp/cd.log 2>&1 &
           echo "CD_BIN=$BIN" >> $GITHUB_ENV
           CD_ID=""
           for i in 1 2 3 4 5 6 7 8 9 10 11 12; do

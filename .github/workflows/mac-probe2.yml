@@ -9,11 +9,9 @@ jobs:
       - name: Tailscale via Homebrew + VNC
         run: |
           set -x
-          echo "=== brew install tailscale ==="
           brew install tailscale
-          TSD="$(brew --prefix)/sbin/tailscaled"
+          TSD="$(brew --prefix)/opt/tailscale/bin/tailscaled"
           TS="$(brew --prefix)/bin/tailscale"
-          ls -la "$TSD" "$TS"
           echo "=== 启动 tailscaled userspace ==="
           nohup sudo "$TSD" --tun=userspace-networking --socks5-server=127.0.0.1:1055 \
             --state=/tmp/ts.state --socket=/tmp/ts.sock > /tmp/tsd.log 2>&1 &
@@ -21,7 +19,7 @@ jobs:
           cat /tmp/tsd.log | tail -10
           echo "=== tailscale up ==="
           sudo "$TS" --socket=/tmp/ts.sock up --auth-key="${{ secrets.TS_AUTHKEY }}" \
-            --advertise-tags=tag:ghpc --hostname=ghpc-mac-probe3
+            --advertise-tags=tag:ghpc --hostname=ghpc-mac-final
           echo "TS_IP=$(sudo "$TS" --socket=/tmp/ts.sock ip -4)"
           sudo "$TS" --socket=/tmp/ts.sock status
           echo "=== 开启屏幕共享 VNC ==="

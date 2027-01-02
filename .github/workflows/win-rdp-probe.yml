@@ -9,20 +9,14 @@ jobs:
       - name: Tailscale 上线 + 启用 RDP
         shell: pwsh
         run: |
-          echo "=== 下载 Tailscale ==="
-          New-Item -ItemType Directory -Force -Path C:\tools\ts | Out-Null
-          curl.exe -fsSL -o C:\tools\ts\ts.zip https://pkgs.tailscale.com/stable/tailscale_1.86.2_amd64.zip
-          Expand-Archive -Path C:\tools\ts\ts.zip -DestinationPath C:\tools\ts -Force
-          $tsdir = Get-ChildItem C:\tools\ts -Directory | Where-Object Name -like 'tailscale*' | Select-Object -First 1
-          $TS = Join-Path $tsdir.FullName "tailscale.exe"
-          $TSD = Join-Path $tsdir.FullName "tailscaled.exe"
-          echo "TS=$TS"
-          echo "=== 启动 tailscaled (userspace) ==="
-          Start-Process -FilePath $TSD -ArgumentList @("--tun=userspace-networking","--state=C:\tools\ts\state") -WindowStyle Hidden
-          Start-Sleep -Seconds 4
+          echo "=== 安装 Tailscale MSI ==="
+          curl.exe -fsSL -o C:\tools\ts.msi https://pkgs.tailscale.com/stable/tailscale-setup-1.106.6-amd64.msi
+          Start-Process msiexec.exe -ArgumentList '/i','C:\tools\ts.msi','/quiet','/norestart' -Wait
+          $env:Path += ';C:\Program Files\Tailscale'
+          $TS = 'C:\Program Files\Tailscale\tailscale.exe'
           echo "=== tailscale up ==="
           & $TS up --auth-key="${{ secrets.TS_AUTHKEY }}" --hostname=ghpc-win-probe --advertise-tags=tag:ghpc
-          Start-Sleep -Seconds 3
+          Start-Sleep -Seconds 5
           $ip = (& $TS ip -4).Trim()
           echo "TS_IP=$ip"
           echo "=== 启用 RDP + 设密码 ==="

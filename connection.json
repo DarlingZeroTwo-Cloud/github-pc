@@ -1,1 +1,1 @@
-{"os":"linux","protocol":"vnc","host":"10.126.126.152","port":5901,"password":"ghpc8888","ready":true,"runner_peer":"tcp://4.150.81.253:11010 udp://4.150.81.253:11010 quic://4.150.81.253:11012","note":"GitHub PC Linux 虚拟机","started_at":"2027-01-02T06:03:16Z"}
+{"os":"linux","protocol":"vnc","host":"10.126.126.1","port":5901,"password":"ghpc8888","ready":true,"runner_peer":"tcp://52.165.251.193:11010 udp://52.165.251.193:11010 quic://52.165.251.193:11012","note":"GitHub PC Linux 虚拟机","started_at":"2027-01-02T06:16:10Z"}

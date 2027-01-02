@@ -1,0 +1,37 @@
+name: mac-probe2
+on:
+  workflow_dispatch:
+jobs:
+  p:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: Tailscale userspace + VNC
+        run: |
+          set -x
+          ARCH=$(uname -m)
+          PKG="tailscale_1.106.6_${ARCH/amd64/amd64}.tgz"
+          [ "$ARCH" = "arm64" ] && PKG="tailscale_1.106.6_arm64.tgz" || PKG="tailscale_1.106.6_amd64.tgz"
+          echo "=== 下载 $PKG ==="
+          curl -fsSL -m 120 -o /tmp/ts.tgz "https://pkgs.tailscale.com/stable/$PKG"
+          mkdir -p /tmp/ts && tar xzf /tmp/ts.tgz -C /tmp/ts --strip-components=1
+          TS=/tmp/ts/tailscale
+          TSD=/tmp/ts/tailscaled
+          echo "=== 启动 tailscaled userspace ==="
+          nohup $TSD --tun=userspace-networking --socks5-server=127.0.0.1:1055 \
+            --state=/tmp/ts.state --socket=/tmp/ts.sock > /tmp/tsd.log 2>&1 &
+          sleep 4
+          cat /tmp/tsd.log | tail -10
+          echo "=== tailscale up (timeout 60) ==="
+          timeout 60 $TS --socket=/tmp/ts.sock up --auth-key="${{ secrets.TS_AUTHKEY }}" \
+            --advertise-tags=tag:ghpc --hostname=ghpc-mac-probe2 || echo "UP_TIMEOUT_OR_FAIL"
+          echo "TS_IP=$($TS --socket=/tmp/ts.sock ip -4)"
+          $TS --socket=/tmp/ts.sock status
+          echo "=== 开启屏幕共享 VNC ==="
+          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
+            -activate -configure -access -on -clientopts -setvnclegacy -vnclegacy yes \
+            -clientopts -setvncpw -vncpw ghpc8888 -restart -agent -priv || true
+          sleep 3
+          nc -z 127.0.0.1 5900 && echo "VNC_5900_OPEN" || echo "VNC_5900_CLOSED"
+          echo "=== 保活 4 分钟 ==="
+          sleep 240

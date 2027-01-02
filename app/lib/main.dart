@@ -1,20 +1,22 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'pages/home_page.dart';
 import 'pages/login_page.dart';
 import 'services/backend.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await windowManager.ensureInitialized();
-  const size = Size(1180, 760);
   await windowManager.waitUntilReadyToShow(
     const WindowOptions(
       title: 'GitHub PC',
-      minimumSize: Size(960, 620),
-      size: size,
+      minimumSize: Size(1024, 660),
+      size: Size(1260, 800),
       center: true,
-      backgroundColor: Color(0xFF0A0E1A),
+      backgroundColor: Colors.white,
       titleBarStyle: TitleBarStyle.normal,
     ),
     () async {
@@ -22,7 +24,6 @@ Future<void> main() async {
       await windowManager.focus();
     },
   );
-  // 提前拉起 Go 后端
   Backend.instance.ensureRunning();
   runApp(const GitHubPCApp());
 }
@@ -32,60 +33,96 @@ class GitHubPCApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF3B82F6);
     return MaterialApp(
       title: 'GitHub PC',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        brightness: Brightness.dark,
+        brightness: Brightness.light,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: seed,
-          brightness: Brightness.dark,
-          surface: const Color(0xFF111827),
+          seedColor: const Color(0xFF0969DA),
+          brightness: Brightness.light,
+          surface: Colors.white,
         ),
-        scaffoldBackgroundColor: const Color(0xFF0A0E1A),
-        cardTheme: CardTheme(
-          color: const Color(0xFF151B2C),
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: Colors.white.withOpacity(0.06)),
+        scaffoldBackgroundColor: Colors.white,
+        dividerColor: const Color(0xFFD0D7DE),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF0969DA),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+            minimumSize: const Size(96, 36),
+            textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
           ),
         ),
         inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: const Color(0xFF151B2C),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: Colors.white.withOpacity(0.1)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: Colors.white.withOpacity(0.1)),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: seed, width: 1.6),
-          ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          border: const OutlineInputBorder(),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            backgroundColor: seed,
-            foregroundColor: Colors.white,
-            minimumSize: const Size(120, 46),
-            textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-        ),
-        snackBarTheme: SnackBarThemeData(
-          backgroundColor: const Color(0xFF1F2937),
-          contentTextStyle: const TextStyle(color: Colors.white),
+        snackBarTheme: const SnackBarThemeData(
           behavior: SnackBarBehavior.floating,
+          backgroundColor: Color(0xFF24292F),
         ),
       ),
-      home: const LoginPage(),
+      home: const AppRoot(),
     );
+  }
+}
+
+/// 统一管理登录态；启动时若有保存的 Key 则自动恢复登录。
+class AppRoot extends StatefulWidget {
+  const AppRoot({super.key});
+  @override
+  State<AppRoot> createState() => _AppRootState();
+}
+
+class _AppRootState extends State<AppRoot> {
+  String? _user;
+  bool _checking = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _tryRestore();
+  }
+
+  static String savedKey() {
+    final f = File('${Platform.environment['HOME'] ?? '.'}/.github-pc/credentials.key');
+    if (!f.existsSync()) return '';
+    return f.readAsStringSync().trim();
+  }
+
+  Future<void> _tryRestore() async {
+    await Backend.instance.ensureRunning();
+    final key = savedKey();
+    if (key.isEmpty) {
+      if (mounted) setState(() => _checking = false);
+      return;
+    }
+    try {
+      final u = await Backend.instance.login(key);
+      if (!mounted) return;
+      setState(() {
+        _user = u;
+        _checking = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_checking) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator(strokeWidth: 2)));
+    }
+    if (_user != null) {
+      return HomePage(user: _user!, onLogout: () => setState(() => _user = null));
+    }
+    return LoginPage(onLoggedIn: (u) => setState(() => _user = u));
   }
 }

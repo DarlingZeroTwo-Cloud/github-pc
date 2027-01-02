@@ -34,6 +34,64 @@ var etMu sync.RWMutex
 var etIP = ""
 var etProc *exec.Cmd
 
+type darlingNetCfg struct {
+	NetworkName   string   `json:"network_name"`
+	NetworkSecret string   `json:"network_secret"`
+	VirtualIPv4   string   `json:"virtual_ipv4"`
+	RelayNodes    []string `json:"relay_nodes"`
+}
+
+// darlingNetConfig 从本机 darling-net 客户端配置与控制面获取同一张免费组网的配置，
+// 使本机与 GitHub 虚拟机进入同一个虚拟局域网、经同一专用中继互通。
+func darlingNetConfig() *darlingNetCfg {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	statePath := filepath.Join(home, ".config", "darling-net", "state.json")
+	b, err := os.ReadFile(statePath)
+	if err != nil {
+		return nil
+	}
+	var st struct {
+		Token     string `json:"token"`
+		NetworkID string `json:"network_id"`
+	}
+	if json.Unmarshal(b, &st) != nil || st.Token == "" || st.NetworkID == "" {
+		return nil
+	}
+	body, _ := json.Marshal(map[string]string{"node_name": "github-pc-local"})
+	portal := os.Getenv("DARLING_PORTAL")
+	if portal == "" {
+		portal = "https://net.darling02.de5.net"
+	}
+	req, err := http.NewRequest("POST", portal+"/api/networks/"+st.NetworkID+"/join", strings.NewReader(string(body)))
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Authorization", "Bearer "+st.Token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "GitHubPC/2.0")
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil
+	}
+	var out struct {
+		OK bool `json:"ok"`
+		darlingNetCfg
+	}
+	if json.NewDecoder(resp.Body).Decode(&out) != nil || !out.OK || out.NetworkName == "" {
+		return nil
+	}
+	cfg := out.darlingNetCfg
+	return &cfg
+}
+
 func dataDir() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".github-pc")
@@ -70,10 +128,9 @@ func ensureEasyTier() error {
 	os.MkdirAll(etDir(), 0755)
 	arch := runtime.GOARCH // amd64 / arm64
 	var url string
-	var err error
 	switch runtime.GOOS {
 	case "linux":
-		url = fmt.Sprintf("https://github.com/EasyTier/EasyTier/releases/download/v%s/easytier-linux-%s-v%s.tar.gz", etVersion, arch, etVersion)
+		url = fmt.Sprintf("https://github.com/EasyTier/EasyTier/releases/download/v%s/easytier-linux-%s-v%s.zip", etVersion, arch, etVersion)
 	case "windows":
 		url = fmt.Sprintf("https://github.com/EasyTier/EasyTier/releases/download/v%s/easytier-windows-%s-v%s.zip", etVersion, arch, etVersion)
 	case "darwin":
@@ -86,12 +143,7 @@ func ensureEasyTier() error {
 	if err := download(url, archive); err != nil {
 		return fmt.Errorf("下载 EasyTier 失败: %v", err)
 	}
-	if strings.HasSuffix(url, ".tar.gz") {
-		err = extractTarGz(archive, dataDir())
-	} else {
-		err = extractZip(archive, dataDir())
-	}
-	if err != nil {
+	if err := extractZip(archive, dataDir()); err != nil {
 		return err
 	}
 	os.Remove(archive)
@@ -209,7 +261,9 @@ func fetchPeers() []string {
 	seen := map[string]bool{}
 	var peers []string
 	for _, it := range items {
-		var obj struct{ URL string `json:"url"` }
+		var obj struct {
+			URL string `json:"url"`
+		}
 		u := ""
 		if json.Unmarshal(it, &obj) == nil && obj.URL != "" {
 			u = obj.URL
@@ -248,21 +302,30 @@ func fetchPeers() []string {
 // ============ 启动 / 状态 ============
 
 func ensureNetwork() {
-	etMu.Lock()
-	defer etMu.Unlock()
-	if etProc != nil && etIP != "" {
+	if ip := queryIP(); ip != "" {
+		etMu.Lock()
+		etIP = ip
+		etMu.Unlock()
+		fmt.Println("[net] reusing running darling-net virtual IP:", ip)
 		return
 	}
 	if err := ensureEasyTier(); err != nil {
 		fmt.Println("[net]", err)
 		return
 	}
-	peers := fetchPeers()
-	fmt.Printf("[net] got %d free relay peers\n", len(peers))
+
+	netName, netSecret := etNetworkName, etNetworkSecret
+	var peers []string
+	if cfg := darlingNetConfig(); cfg != nil {
+		netName, netSecret, peers = cfg.NetworkName, cfg.NetworkSecret, cfg.RelayNodes
+		fmt.Println("[net] using darling-net control plane, relays:", strings.Join(peers, " "))
+	} else {
+		peers = append([]string{"wss://easytier-web-example.zkf.workers.dev", "tcp://public.easytier.cn:11010"}, fetchPeers()...)
+	}
 
 	args := []string{
-		"--network-name", etNetworkName,
-		"--network-secret", etNetworkSecret,
+		"--network-name", netName,
+		"--network-secret", netSecret,
 		"--dhcp",
 		"--rpc-portal", "127.0.0.1:15888",
 		"--instance-name", "githubpc-local",
@@ -273,17 +336,15 @@ func ensureNetwork() {
 	proc := exec.Command(etCore(), args...)
 	proc.Stdout = io.Discard
 	proc.Stderr = io.Discard
-	// easytier 需要 CAP_NET_ADMIN 才能建 tun；失败时仍可仅作 rpc 探测
 	if err := proc.Start(); err != nil {
 		fmt.Println("[net] start error:", err)
 		return
 	}
+	etMu.Lock()
 	etProc = proc
-	go func() {
-		proc.Wait()
-	}()
+	etMu.Unlock()
+	go proc.Wait()
 
-	// 轮询虚拟 IP
 	for i := 0; i < 30; i++ {
 		time.Sleep(3 * time.Second)
 		if ip := queryIP(); ip != "" {
@@ -297,33 +358,40 @@ func ensureNetwork() {
 	fmt.Println("[net] easytier started but no virtual IP yet (may need CAP_NET_ADMIN / setcap)")
 }
 
+func cliCandidates() []string {
+	var out []string
+	if home, err := os.UserHomeDir(); err == nil {
+		out = append(out,
+			filepath.Join(home, "opt", "darling-net", "easytier-cli"),
+			filepath.Join(home, "opt", "darling-net", "easytier-cli.exe"),
+			etCLI(), etCLI()+".exe")
+	}
+	if p, err := exec.LookPath("easytier-cli"); err == nil {
+		out = append(out, p)
+	}
+	return out
+}
+
 func queryIP() string {
-	if runtime.GOOS == "windows" {
-		etCli := etCLI() + ".exe"
-		if !fileExists(etCli) {
-			return ""
+	for _, cli := range cliCandidates() {
+		if !fileExists(cli) {
+			continue
 		}
-		out, err := exec.Command(etCli, "-p", "127.0.0.1:15888", "node", "info").Output()
+		out, err := exec.Command(cli, "-p", "127.0.0.1:15888", "node", "info").Output()
 		if err != nil {
-			return ""
+			continue
 		}
-		return extractIP(string(out))
+		if ip := extractIP(string(out)); ip != "" {
+			return ip
+		}
 	}
-	if !fileExists(etCLI()) {
-		return ""
-	}
-	out, err := exec.Command(etCLI(), "-p", "127.0.0.1:15888", "node", "info").Output()
-	if err != nil {
-		return ""
-	}
-	return extractIP(string(out))
+	return ""
 }
 
 var ipRe = regexp.MustCompile(`(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})`)
 
 func extractIP(s string) string {
-	m := ipRe.FindString(s)
-	return m
+	return ipRe.FindString(s)
 }
 
 func easytierIP() string {
@@ -332,11 +400,6 @@ func easytierIP() string {
 	etMu.RUnlock()
 	if ip != "" {
 		return ip
-	}
-	etMu.Lock()
-	defer etMu.Unlock()
-	if etProc == nil {
-		return ""
 	}
 	return queryIP()
 }

@@ -36,7 +36,9 @@ class _HomePageState extends State<HomePage> with WindowListener {
   Map<String, dynamic>? _vm;
   bool _starting = false;
   bool _fullscreen = false;
+  bool _controlHintVisible = false;
   Timer? _statusTimer;
+  Timer? _controlHintTimer;
 
   // 诊断
   bool _diagnosing = false;
@@ -57,6 +59,7 @@ class _HomePageState extends State<HomePage> with WindowListener {
   void dispose() {
     windowManager.removeListener(this);
     _statusTimer?.cancel();
+    _controlHintTimer?.cancel();
     super.dispose();
   }
 
@@ -250,24 +253,96 @@ class _HomePageState extends State<HomePage> with WindowListener {
   Future<void> _toggleFullscreen() async {
     final next = !_fullscreen;
     await windowManager.setFullScreen(next);
-    setState(() => _fullscreen = next);
+    setState(() {
+      _fullscreen = next;
+      if (next) {
+        _controlHintVisible = true;
+        _controlHintTimer?.cancel();
+        _controlHintTimer = Timer(const Duration(seconds: 4), () {
+          if (mounted) setState(() => _controlHintVisible = false);
+        });
+      } else {
+        _controlHintVisible = false;
+      }
+    });
+  }
+
+  /// Ctrl+G / 退出按钮：离开全屏操控，恢复本机鼠标键盘。
+  Future<void> _exitControl() async {
+    if (!_fullscreen) return;
+    await windowManager.setFullScreen(false);
+    setState(() {
+      _fullscreen = false;
+      _controlHintVisible = false;
+    });
+  }
+
+  void _showControlHint() {
+    if (!_fullscreen) return;
+    setState(() => _controlHintVisible = true);
+    _controlHintTimer?.cancel();
+    _controlHintTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _controlHintVisible = false);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     return Material(
       color: Colors.white,
-      child: Column(
+      child: Stack(
         children: [
-          if (!_fullscreen) _titleBar(),
-          Expanded(
-            child: Row(
-              children: [
-                if (!_fullscreen) _sidebar(),
-                Expanded(child: _mainArea()),
-              ],
-            ),
+          Column(
+            children: [
+              if (!_fullscreen) _titleBar(),
+              Expanded(
+                child: Row(
+                  children: [
+                    if (!_fullscreen) _sidebar(),
+                    Expanded(child: _mainArea()),
+                  ],
+                ),
+              ),
+            ],
           ),
+          // 全屏操控时的轻量提示条：不抢焦点，几秒后自动淡出。
+          if (_fullscreen && _controlHintVisible)
+            Positioned(
+              top: 14,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                ignoring: false,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xCC1F2328),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.mouse_outlined, size: 15, color: Colors.white70),
+                        const SizedBox(width: 8),
+                        const Text('键鼠已直连虚拟机 · Ctrl+G 退出操控',
+                            style: TextStyle(fontSize: 12.5, color: Colors.white)),
+                        const SizedBox(width: 10),
+                        TextButton(
+                          onPressed: _exitControl,
+                          style: TextButton.styleFrom(
+                            foregroundColor: const Color(0xFF79C0FF),
+                            minimumSize: const Size(0, 24),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          child: const Text('退出', style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -531,20 +606,21 @@ class _HomePageState extends State<HomePage> with WindowListener {
       return Container(
         color: Colors.black,
         padding: _fullscreen ? EdgeInsets.zero : const EdgeInsets.all(10),
-        child: ClipRRect(
-          borderRadius: _fullscreen ? BorderRadius.zero : BorderRadius.circular(4),
-          child: InteractiveViewer(
-            constrained: false,
-            maxScale: 5,
+        // 不再用 InteractiveViewer 包裹：它的拖拽/滚轮手势会吞掉发往虚拟机的
+        // 鼠标移动、拖拽与滚轮事件。键鼠事件需直达 RFB 画面。
+        child: LayoutBuilder(
+          builder: (context, constraints) => Center(
             child: SizedBox(
-              width: MediaQuery.of(context).size.width,
+              width: constraints.maxWidth,
               child: RemoteFrameBufferWidget(
+                key: ValueKey('${conn['host']}:${conn['port']}:${conn['started_at'] ?? ''}'),
                 hostName: conn['host'] as String,
                 port: (conn['port'] ?? 5900) as int,
                 password: (conn['password'] ?? '') as String,
                 connectingWidget: const Center(
                     child: Text('正在连接远程桌面…', style: TextStyle(color: Colors.white70))),
                 onError: (e) => _banner('桌面连接中断：$e'),
+                onExitInput: _exitControl,
               ),
             ),
           ),
@@ -623,13 +699,13 @@ class _HomePageState extends State<HomePage> with WindowListener {
             color: Colors.white, border: Border(top: BorderSide(color: border))),
         child: Row(
           children: [
-            Text('屏幕内可直接键鼠操作 · 滚轮缩放画面',
+            Text('进入画面即接管键鼠 · 全屏后按 Ctrl+G 退出操控',
                 style: TextStyle(fontSize: 11.5, color: muted)),
             const Spacer(),
             TextButton.icon(
               onPressed: _toggleFullscreen,
               icon: const Icon(Icons.fullscreen, size: 16),
-              label: const Text('全屏'),
+              label: const Text('全屏操控'),
               style: TextButton.styleFrom(foregroundColor: ink),
             ),
           ],
@@ -726,10 +802,16 @@ class _HomePageState extends State<HomePage> with WindowListener {
   @override
   void onWindowEnterFullScreen() {
     if (!_fullscreen) setState(() => _fullscreen = true);
+    _showControlHint();
   }
 
   @override
   void onWindowLeaveFullScreen() {
-    if (_fullscreen) setState(() => _fullscreen = false);
+    if (_fullscreen) {
+      setState(() {
+        _fullscreen = false;
+        _controlHintVisible = false;
+      });
+    }
   }
 }

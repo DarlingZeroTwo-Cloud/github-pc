@@ -12,7 +12,8 @@ dependencies:
   http: ^1.2.0
   url_launcher: ^6.2.0
   window_manager: ^0.4.3
-  flutter_rfb: ^0.6.2
+  flutter_rfb:
+    path: packages/flutter_rfb
 
 dev_dependencies:
   flutter_test:

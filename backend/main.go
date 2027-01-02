@@ -461,8 +461,8 @@ func restoreActiveVM() {
 	if conn == nil || conn.Host == "" {
 		return
 	}
-	if conn.Protocol == "rdp" {
-		// RDP 模式经 Tailscale userspace SOCKS5 检测，避免直连 tailnet IP 失败
+	if conn.Protocol == "rdp" || strings.HasPrefix(conn.Host, "100.") {
+		// Tailscale 网段（RDP 与 macOS VNC）经本机 userspace SOCKS5 检测，避免直连 tailnet IP 失败
 		if err := ensureTailscale(); err != nil {
 			return
 		}

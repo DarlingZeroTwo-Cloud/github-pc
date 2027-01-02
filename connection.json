@@ -1,1 +1,11 @@
-{"os":"linux","protocol":"crossdesk","host":"10.126.126.6","port":5901,"password":"ghpc8888","crossdesk_id":"290608447","crossdesk_password":"ghpc66","ready":true,"runner_peer":"tcp://128.85.190.226:11010 udp://128.85.190.226:11010 quic://128.85.190.226:11012","note":"GitHub PC Linux 虚拟机","started_at":"2027-01-02T08:19:30Z"}
+{
+  "host": "100.83.123.21",
+  "username": "runneradmin",
+  "started_at": "2027-01-02T09:08:26Z",
+  "port": 3389,
+  "protocol": "rdp",
+  "note": "GitHub PC Windows 虚拟机（Tailscale + RDP）",
+  "password": "Ghpc@2027",
+  "ready": true,
+  "os": "windows"
+}

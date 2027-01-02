@@ -125,3 +125,58 @@ func handleRDPLaunch(w http.ResponseWriter, r *http.Request) {
 		"local": "127.0.0.1:" + rdpLocalPort,
 	})
 }
+
+// tunnelConnForClient 对 Tailscale 网段的连接自动起本地 SOCKS5 转发，
+// 把 host:port 改写为 127.0.0.1:localPort 供客户端直连（本机 userspace Tailscale 无全局路由）
+func tunnelConnForClient(c *ConnInfo) *ConnInfo {
+	if c == nil || c.Host == "" {
+		return c
+	}
+	// 只对 100.x.x.x (Tailscale CGNAT) 且 VNC 协议做转发；RDP 由 /api/rdp/launch 单独处理
+	if !strings.HasPrefix(c.Host, "100.") || c.Protocol == "rdp" {
+		return c
+	}
+	port := c.Port
+	if port == 0 {
+		port = 5900
+	}
+	localPort := "15901"
+	if err := startSocksForwardAt(localPort, c.Host, port); err != nil {
+		fmt.Println("[rdp] vnc tunnel err:", err)
+		return c
+	}
+	cp := *c
+	cp.Host = "127.0.0.1"
+	cp.Port = mustAtoi(localPort)
+	return &cp
+}
+
+func startSocksForwardAt(localPort, host string, port int) error {
+	script := "/home/darling/opt/socks5-forward.py"
+	if _, err := os.Stat(script); err != nil {
+		return fmt.Errorf("转发器缺失: %s", script)
+	}
+	// 检查是否已有指向该目标的转发器
+	want := fmt.Sprintf(" %s %s %d ", localPort, host, port)
+	if out, err := exec.Command("ps", "-eo", "args").Output(); err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			if strings.Contains(line, "socks5-forward.py") && strings.Contains(line, strings.TrimSpace(want)) {
+				return nil
+			}
+		}
+	}
+	cmd := exec.Command("python3", script, localPort, host, fmt.Sprintf("%d", port), "127.0.0.1", tsSocksPort)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	time.Sleep(500 * time.Millisecond)
+	return nil
+}
+
+func mustAtoi(s string) int {
+	var n int
+	fmt.Sscanf(s, "%d", &n)
+	return n
+}

@@ -354,7 +354,7 @@ func handleVMStatus(w http.ResponseWriter, r *http.Request) {
 		resp["last_error"] = snap.LastError
 	}
 	if snap.Conn != nil {
-		resp["conn"] = snap.Conn
+		resp["conn"] = tunnelConnForClient(snap.Conn)
 	}
 	writeJSON(w, 200, resp)
 }
@@ -379,7 +379,7 @@ func handleVMList(w http.ResponseWriter, r *http.Request) {
 			"ready": phase == "ready",
 		}
 		if cp.Conn != nil {
-			item["conn"] = cp.Conn
+			item["conn"] = tunnelConnForClient(cp.Conn)
 		}
 		items = append(items, item)
 	}

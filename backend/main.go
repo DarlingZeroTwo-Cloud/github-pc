@@ -354,6 +354,34 @@ func handleVMStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, resp)
 }
 
+// GET /api/vm/list —— 列出所有已开机 / 开机中的机器，供左侧设备列表按系统分组展示
+func handleVMList(w http.ResponseWriter, r *http.Request) {
+	state.mu.RLock()
+	items := make([]map[string]any, 0, len(state.vmRuns))
+	for key, run := range state.vmRuns {
+		cp := run.snapshot()
+		phase := cp.Phase
+		if phase == "idle" || phase == "ended" || phase == "stopped" || phase == "error" {
+			continue
+		}
+		remaining := int(time.Until(cp.StopAt).Minutes())
+		if remaining < 0 {
+			remaining = 0
+		}
+		item := map[string]any{
+			"repo": key, "os": cp.OS, "phase": phase, "phase_text": cp.PhaseText,
+			"keepalive_remaining_min": remaining, "run_id": cp.RunID,
+			"ready": phase == "ready",
+		}
+		if cp.Conn != nil {
+			item["conn"] = cp.Conn
+		}
+		items = append(items, item)
+	}
+	state.mu.RUnlock()
+	writeJSON(w, 200, map[string]any{"machines": items})
+}
+
 // GET /api/net/status
 func handleNetStatus(w http.ResponseWriter, r *http.Request) {
 	ip := easytierIP()
@@ -467,6 +495,7 @@ func main() {
 	mux.HandleFunc("/api/vm/start", handleVMStart)
 	mux.HandleFunc("/api/vm/stop", handleVMStop)
 	mux.HandleFunc("/api/vm/status", handleVMStatus)
+	mux.HandleFunc("/api/vm/list", handleVMList)
 	mux.HandleFunc("/api/net/status", handleNetStatus)
 	mux.HandleFunc("/api/diagnose", handleDiagnose)
 	mux.HandleFunc("/api/ping", func(w http.ResponseWriter, r *http.Request) {

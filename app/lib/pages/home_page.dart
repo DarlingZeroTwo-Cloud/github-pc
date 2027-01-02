@@ -8,7 +8,8 @@ import 'package:window_manager/window_manager.dart';
 
 import '../services/backend.dart';
 
-/// 主界面：左侧仓库/创建/诊断，右侧黑色大屏幕 + 进度 + 错误汇总 + 全屏。
+/// 主界面：顶栏左上仓库下拉选择 / 右上用户；左侧按系统分组的已开机机器，
+/// 点击进入桌面；右侧黑色大屏 + 进度 + 错误 + 全屏。
 class HomePage extends StatefulWidget {
   final String user;
   final VoidCallback onLogout;
@@ -19,12 +20,12 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> with WindowListener {
-  // 主题：克制的桌面应用风格（中性灰 + GitHub 蓝，无渐变）
   static const accent = Color(0xFF0969DA);
   static const sidebar = Color(0xFFF6F8FA);
   static const border = Color(0xFFD0D7DE);
   static const ink = Color(0xFF1F2328);
   static const muted = Color(0xFF656D76);
+  static const green = Color(0xFF1A7F37);
 
   List<Map<String, dynamic>> _repos = [];
   bool _loadingRepos = true;
@@ -32,7 +33,10 @@ class _HomePageState extends State<HomePage> with WindowListener {
   String _os = 'linux';
   int _keepalive = 330;
 
-  // 当前 VM 状态
+  /// 所有已开机 / 开机中的机器（来自 /api/vm/list）
+  List<Map<String, dynamic>> _machines = [];
+
+  /// 当前选中仓库的 VM 状态
   Map<String, dynamic>? _vm;
   bool _starting = false;
   bool _fullscreen = false;
@@ -40,7 +44,6 @@ class _HomePageState extends State<HomePage> with WindowListener {
   Timer? _statusTimer;
   Timer? _controlHintTimer;
 
-  // 诊断
   bool _diagnosing = false;
   List<Map<String, dynamic>>? _checks;
   String? _diagError;
@@ -50,8 +53,10 @@ class _HomePageState extends State<HomePage> with WindowListener {
     super.initState();
     windowManager.addListener(this);
     _refreshRepos();
+    // 持续刷新设备列表与当前机器状态，切换仓库后也能自动恢复桌面
     _statusTimer = Timer.periodic(const Duration(seconds: 4), (_) {
-      if (_selectedRepo != null && (_vm != null || _starting)) _refreshStatus();
+      _refreshMachines();
+      if (_selectedRepo != null) _refreshStatus();
     });
   }
 
@@ -75,12 +80,21 @@ class _HomePageState extends State<HomePage> with WindowListener {
           _selectedRepo = list.first['full_name'] as String;
         }
       });
-      _refreshStatus();
+      await _refreshMachines();
+      await _refreshStatus();
     } catch (e) {
       if (!mounted) return;
       setState(() => _loadingRepos = false);
       _banner('读取仓库失败：$e');
     }
+  }
+
+  Future<void> _refreshMachines() async {
+    try {
+      final d = await Backend.instance.vmList();
+      if (!mounted) return;
+      setState(() => _machines = (d['machines'] as List? ?? []).cast<Map<String, dynamic>>());
+    } catch (_) {}
   }
 
   Future<void> _refreshStatus() async {
@@ -98,25 +112,62 @@ class _HomePageState extends State<HomePage> with WindowListener {
     } catch (_) {}
   }
 
-  Future<void> _startVM() async {
+  /// 从左侧设备列表点击进入某台机器的桌面
+  Future<void> _openMachine(Map<String, dynamic> m) async {
+    final repo = m['repo'] as String;
+    setState(() {
+      _selectedRepo = repo;
+      _checks = null;
+      _starting = false;
+      _vm = m['phase'] == 'ready'
+          ? {
+              'phase': 'ready',
+              'phase_text': '虚拟机已就绪，可以连接桌面',
+              'conn': m['conn'],
+              'keepalive_remaining_min': m['keepalive_remaining_min'] ?? 0,
+              'os': m['os'],
+              'errors': <String>[],
+              'timeline': <String>[],
+            }
+          : null;
+    });
+    await _refreshStatus();
+  }
+
+  Future<void> _selectRepo(String repo) async {
+    if (repo == _selectedRepo) return;
+    setState(() {
+      _selectedRepo = repo;
+      _checks = null;
+      _starting = false;
+      _vm = null;
+    });
+    await _refreshStatus();
+  }
+
+  Future<void> _startVM({String? osOverride}) async {
     final repo = _selectedRepo;
     if (repo == null) {
-      _banner('请先在左侧选择或创建一个仓库');
+      _banner('请先在左上角选择或创建一个仓库');
       return;
     }
-    // 立即切到「正在申请」状态，窗口马上给出反馈
+    final os = osOverride ?? _os;
     setState(() {
+      _os = os;
       _starting = true;
+      _checks = null;
       _vm = {
         'phase': 'applying',
+        'os': os,
         'phase_text': '正在提交开机申请…',
         'errors': <String>[],
         'timeline': <String>[],
       };
     });
     try {
-      await Backend.instance.startVM(repo, _os, _keepalive);
+      await Backend.instance.startVM(repo, os, _keepalive);
       await _refreshStatus();
+      await _refreshMachines();
     } catch (e) {
       final errs = e is BackendError ? e.errors : [e.toString()];
       if (!mounted) return;
@@ -132,11 +183,13 @@ class _HomePageState extends State<HomePage> with WindowListener {
     }
   }
 
-  Future<void> _stopVM() async {
-    if (_selectedRepo == null) return;
+  Future<void> _stopVM({String? repoOverride}) async {
+    final repo = repoOverride ?? _selectedRepo;
+    if (repo == null) return;
     try {
-      await Backend.instance.stopVM(_selectedRepo!);
+      await Backend.instance.stopVM(repo);
       await _refreshStatus();
+      await _refreshMachines();
     } catch (e) {
       _banner('关闭失败：$e');
     }
@@ -267,7 +320,6 @@ class _HomePageState extends State<HomePage> with WindowListener {
     });
   }
 
-  /// Ctrl+G / 退出按钮：离开全屏操控，恢复本机鼠标键盘。
   Future<void> _exitControl() async {
     if (!_fullscreen) return;
     await windowManager.setFullScreen(false);
@@ -284,6 +336,22 @@ class _HomePageState extends State<HomePage> with WindowListener {
     _controlHintTimer = Timer(const Duration(seconds: 4), () {
       if (mounted) setState(() => _controlHintVisible = false);
     });
+  }
+
+  @override
+  void onWindowEnterFullScreen() {
+    if (!_fullscreen) setState(() => _fullscreen = true);
+    _showControlHint();
+  }
+
+  @override
+  void onWindowLeaveFullScreen() {
+    if (_fullscreen) {
+      setState(() {
+        _fullscreen = false;
+        _controlHintVisible = false;
+      });
+    }
   }
 
   @override
@@ -305,40 +373,36 @@ class _HomePageState extends State<HomePage> with WindowListener {
               ),
             ],
           ),
-          // 全屏操控时的轻量提示条：不抢焦点，几秒后自动淡出。
           if (_fullscreen && _controlHintVisible)
             Positioned(
               top: 14,
               left: 0,
               right: 0,
-              child: IgnorePointer(
-                ignoring: false,
-                child: Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xCC1F2328),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.mouse_outlined, size: 15, color: Colors.white70),
-                        const SizedBox(width: 8),
-                        const Text('键鼠已直连虚拟机 · Ctrl+G 退出操控',
-                            style: TextStyle(fontSize: 12.5, color: Colors.white)),
-                        const SizedBox(width: 10),
-                        TextButton(
-                          onPressed: _exitControl,
-                          style: TextButton.styleFrom(
-                            foregroundColor: const Color(0xFF79C0FF),
-                            minimumSize: const Size(0, 24),
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                          ),
-                          child: const Text('退出', style: TextStyle(fontSize: 12)),
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xCC1F2328),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.mouse_outlined, size: 15, color: Colors.white70),
+                      const SizedBox(width: 8),
+                      const Text('键鼠已直连虚拟机 · Ctrl+G 退出操控',
+                          style: TextStyle(fontSize: 12.5, color: Colors.white)),
+                      const SizedBox(width: 10),
+                      TextButton(
+                        onPressed: _exitControl,
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xFF79C0FF),
+                          minimumSize: const Size(0, 24),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
                         ),
-                      ],
-                    ),
+                        child: const Text('退出', style: TextStyle(fontSize: 12)),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -348,18 +412,97 @@ class _HomePageState extends State<HomePage> with WindowListener {
     );
   }
 
-  // ---------- 顶部标题栏 ----------
+  // ---------- 顶部标题栏：左上仓库下拉，右上用户 ----------
   Widget _titleBar() => Container(
-        height: 48,
+        height: 50,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: const BoxDecoration(
             color: Colors.white, border: Border(bottom: BorderSide(color: border))),
         child: Row(
           children: [
-            const Icon(Icons.desktop_windows_outlined, size: 18, color: accent),
+            const Icon(Icons.desktop_windows_outlined, size: 19, color: accent),
             const SizedBox(width: 8),
             const Text('GitHub PC',
                 style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: ink)),
+            const SizedBox(width: 18),
+            Container(width: 1, height: 20, color: border),
+            const SizedBox(width: 14),
+            // 左上仓库下拉选择器
+            PopupMenuButton<String>(
+              tooltip: '选择仓库',
+              offset: const Offset(0, 36),
+              onSelected: _handleRepoSelected,
+              itemBuilder: (ctx) => [
+                const PopupMenuItem<String>(
+                  enabled: false,
+                  child: Text('切换仓库',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: muted)),
+                ),
+                ..._repos.map((r) {
+                  final name = r['full_name'] as String;
+                  return PopupMenuItem<String>(
+                    value: name,
+                    child: Row(
+                      children: [
+                        Icon(Icons.folder_outlined,
+                            size: 15, color: name == _selectedRepo ? accent : muted),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(name,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: name == _selectedRepo ? FontWeight.w600 : FontWeight.normal,
+                                  color: ink)),
+                        ),
+                        if (name == _selectedRepo)
+                          const Icon(Icons.check, size: 15, color: accent),
+                      ],
+                    ),
+                  );
+                }),
+                const PopupMenuDivider(),
+                const PopupMenuItem<String>(
+                  value: '__create__',
+                  child: Row(
+                    children: [
+                      Icon(Icons.add_circle_outline, size: 15, color: accent),
+                      SizedBox(width: 8),
+                      Text('新建仓库…', style: TextStyle(fontSize: 13, color: accent)),
+                    ],
+                  ),
+                ),
+              ],
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: sidebar,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: border),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.folder_outlined, size: 15, color: muted),
+                    const SizedBox(width: 7),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 220),
+                      child: Text(_selectedRepo ?? '选择仓库',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: ink)),
+                    ),
+                    const SizedBox(width: 6),
+                    const Icon(Icons.keyboard_arrow_down, size: 16, color: muted),
+                  ],
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: '刷新仓库',
+              icon: const Icon(Icons.refresh, size: 16, color: muted),
+              onPressed: _refreshRepos,
+              visualDensity: VisualDensity.compact,
+            ),
             const Spacer(),
             TextButton.icon(
               onPressed: _diagnosing ? null : _runDiagnose,
@@ -371,10 +514,12 @@ class _HomePageState extends State<HomePage> with WindowListener {
               style: TextButton.styleFrom(foregroundColor: muted),
             ),
             const VerticalDivider(width: 20),
-            Text(widget.user, style: const TextStyle(fontSize: 12.5, color: muted)),
+            const Icon(Icons.account_circle_outlined, size: 18, color: muted),
+            const SizedBox(width: 6),
+            Text(widget.user, style: const TextStyle(fontSize: 12.5, color: ink)),
             IconButton(
               tooltip: '退出登录',
-              icon: const Icon(Icons.logout_outlined, size: 17),
+              icon: const Icon(Icons.logout_outlined, size: 17, color: muted),
               onPressed: () async {
                 final f = File('${Platform.environment['HOME'] ?? '.'}/.github-pc/credentials.key');
                 if (f.existsSync()) f.deleteSync();
@@ -386,9 +531,18 @@ class _HomePageState extends State<HomePage> with WindowListener {
         ),
       );
 
-  // ---------- 左侧仓库栏 ----------
+  // 处理下拉里的「新建仓库」
+  void _handleRepoSelected(String value) {
+    if (value == '__create__') {
+      _createRepo();
+    } else {
+      _selectRepo(value);
+    }
+  }
+
+  // ---------- 左侧边栏：按系统分组的已开机机器 ----------
   Widget _sidebar() => SizedBox(
-        width: 272,
+        width: 248,
         child: Container(
           color: sidebar,
           decoration: const BoxDecoration(border: Border(right: BorderSide(color: border))),
@@ -396,77 +550,34 @@ class _HomePageState extends State<HomePage> with WindowListener {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                padding: const EdgeInsets.fromLTRB(14, 14, 10, 8),
                 child: Row(
                   children: [
-                    const Text('仓库',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: muted)),
+                    const Text('我的机器',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: ink)),
                     const Spacer(),
                     IconButton(
                       tooltip: '刷新',
                       icon: const Icon(Icons.refresh, size: 15),
-                      onPressed: _refreshRepos,
+                      onPressed: () {
+                        _refreshMachines();
+                        _refreshStatus();
+                      },
                       visualDensity: VisualDensity.compact,
                       color: muted,
-                    ),
-                    IconButton(
-                      tooltip: '创建仓库',
-                      icon: const Icon(Icons.add, size: 17),
-                      onPressed: _createRepo,
-                      visualDensity: VisualDensity.compact,
-                      color: accent,
                     ),
                   ],
                 ),
               ),
               Expanded(
-                child: _loadingRepos
-                    ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-                    : ListView(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        children: _repos.map((r) {
-                          final name = r['full_name'] as String;
-                          final selected = name == _selectedRepo;
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 2),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(6),
-                              onTap: () => setState(() {
-                                _selectedRepo = name;
-                                _vm = null;
-                                _checks = null;
-                              }),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                                decoration: BoxDecoration(
-                                  color: selected ? const Color(0xFFDDF4FF) : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: selected
-                                      ? Border.all(color: const Color(0xFFB6E3FF))
-                                      : null,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.folder_outlined,
-                                        size: 15, color: selected ? accent : muted),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(name.split('/').last,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-                                              color: ink)),
-                                    ),
-                                    if (r['private'] == true)
-                                      const Icon(Icons.lock_outline, size: 12, color: muted),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  children: [
+                    _machineGroup('Windows', 'windows'),
+                    _machineGroup('Linux', 'linux'),
+                    _machineGroup('macOS', 'macos'),
+                  ],
+                ),
               ),
               const Divider(height: 1, color: border),
               Padding(
@@ -485,6 +596,114 @@ class _HomePageState extends State<HomePage> with WindowListener {
           ),
         ),
       );
+
+  Widget _machineGroup(String label, String os) {
+    final items = _machines.where((m) => (m['os'] ?? '') == os).toList();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            child: Row(
+              children: [
+                Icon(_osIcon(os), size: 14, color: muted),
+                const SizedBox(width: 6),
+                Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: muted)),
+                const SizedBox(width: 6),
+                if (items.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE6EEF6), borderRadius: BorderRadius.circular(9)),
+                    child: Text('${items.length}',
+                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: accent)),
+                  ),
+              ],
+            ),
+          ),
+          if (items.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              child: Text('暂无已开机机器',
+                  style: TextStyle(fontSize: 11.5, color: muted.withOpacity(0.7))),
+            )
+          else
+            ...items.map((m) => _machineTile(m)),
+        ],
+      ),
+    );
+  }
+
+  IconData _osIcon(String os) {
+    switch (os) {
+      case 'windows':
+        return Icons.window;
+      case 'macos':
+        return Icons.laptop_mac_outlined;
+      default:
+        return Icons.computer_rounded;
+    }
+  }
+
+  Widget _machineTile(Map<String, dynamic> m) {
+    final repo = m['repo'] as String;
+    final phase = m['phase'] as String? ?? '';
+    final ready = phase == 'ready';
+    final remain = (m['keepalive_remaining_min'] ?? 0) as int;
+    final selected = repo == _selectedRepo;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(7),
+        onTap: () => _openMachine(m),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFFDDF4FF) : Colors.white,
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(color: selected ? const Color(0xFFB6E3FF) : border),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 8, height: 8,
+                decoration: BoxDecoration(
+                  color: ready ? green : const Color(0xFFD29922),
+                  shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(repo.split('/').last,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                            color: ink)),
+                    const SizedBox(height: 2),
+                    Text(ready ? '已开机 · 剩余 ${remain ~/ 60}时${remain % 60}分' : '开机中…',
+                        style: TextStyle(fontSize: 11, color: ready ? muted : const Color(0xFF9A6700))),
+                  ],
+                ),
+              ),
+              if (ready) ...[
+                IconButton(
+                  tooltip: '关机',
+                  icon: const Icon(Icons.power_settings_new, size: 15, color: muted),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _stopVM(repoOverride: repo),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   // ---------- 右侧主区域 ----------
   Widget _mainArea() {
@@ -517,7 +736,6 @@ class _HomePageState extends State<HomePage> with WindowListener {
           const SizedBox(width: 10),
           Container(width: 1, height: 18, color: border),
           const SizedBox(width: 10),
-          // 系统选择
           SizedBox(
             height: 30,
             child: SegmentedButton<String>(
@@ -534,7 +752,7 @@ class _HomePageState extends State<HomePage> with WindowListener {
               ),
             ),
           ),
-          // 保活
+          const SizedBox(width: 10),
           SizedBox(
             height: 30,
             child: SegmentedButton<int>(
@@ -583,9 +801,8 @@ class _HomePageState extends State<HomePage> with WindowListener {
             ),
             const SizedBox(width: 10),
           ],
-          // 「开机」按钮在任何状态下都常驻可见，ready 时可与「关机」并存，方便换系统/重新申请
           FilledButton.icon(
-            onPressed: _starting ? null : _startVM,
+            onPressed: _starting ? null : () => _startVM(),
             icon: _starting
                 ? const SizedBox(
                     width: 15, height: 15,
@@ -606,8 +823,6 @@ class _HomePageState extends State<HomePage> with WindowListener {
       return Container(
         color: Colors.black,
         padding: _fullscreen ? EdgeInsets.zero : const EdgeInsets.all(10),
-        // 不再用 InteractiveViewer 包裹：它的拖拽/滚轮手势会吞掉发往虚拟机的
-        // 鼠标移动、拖拽与滚轮事件。键鼠事件需直达 RFB 画面。
         child: LayoutBuilder(
           builder: (context, constraints) => Center(
             child: SizedBox(
@@ -627,7 +842,7 @@ class _HomePageState extends State<HomePage> with WindowListener {
         ),
       );
     }
-    final text = (_vm?['phase_text'] ?? '选择系统与仓库，点击「开机」申请云虚拟机') as String;
+    final text = (_vm?['phase_text'] ?? '在左侧选择已开机机器，或选择系统与仓库点击「开机」') as String;
     final timeline = ((_vm?['timeline'] as List?) ?? []).cast<String>();
     final errors = ((_vm?['errors'] as List?) ?? []).cast<String>();
     return Container(
@@ -772,7 +987,7 @@ class _HomePageState extends State<HomePage> with WindowListener {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Icon(ok ? Icons.check_circle_outline : Icons.error_outline,
-                                size: 17, color: ok ? const Color(0xFF1A7F37) : const Color(0xFFCF222E)),
+                                size: 17, color: ok ? green : const Color(0xFFCF222E)),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Column(
@@ -797,21 +1012,5 @@ class _HomePageState extends State<HomePage> with WindowListener {
         ),
       ],
     );
-  }
-
-  @override
-  void onWindowEnterFullScreen() {
-    if (!_fullscreen) setState(() => _fullscreen = true);
-    _showControlHint();
-  }
-
-  @override
-  void onWindowLeaveFullScreen() {
-    if (_fullscreen) {
-      setState(() {
-        _fullscreen = false;
-        _controlHintVisible = false;
-      });
-    }
   }
 }

@@ -114,6 +114,8 @@ class Backend {
   Future<Map<String, dynamic>> vmStatus(String repo) =>
       _get('/api/vm/status', {'repo': repo});
 
+  Future<Map<String, dynamic>> vmList() => _get('/api/vm/list');
+
   Future<Map<String, dynamic>> diagnose() => _get('/api/diagnose');
 
   Future<Map<String, dynamic>> netStatus() => _get('/api/net/status');

@@ -4,12 +4,11 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 3
     steps:
       - name: probe
         run: |
-          echo "RUNNER_IP=$(curl -fsSL --max-time 8 https://api.ipify.org)"
-          for host in 183.66.27.22:39409 public.easytier.cn:11010 easytier-web-example.zkf.workers.dev:443; do
-            timeout 5 bash -c "cat < /dev/null > /dev/tcp/$host" && echo "OK $host" || echo "FAIL $host"
+          env | grep -iE 'proxy' | sed 's/=.*@/=***@/' || echo NO_PROXY_ENV
+          for u in https://easytier-web-example.zkf.workers.dev https://etnode.zkitefly.eu.org/node1 https://net.darling02.de5.net/api/health; do
+            echo "HTTP $(curl -s -o /dev/null -w '%{http_code}' --max-time 8 $u) $u"
           done
-          echo "WSS_HTTP=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 https://easytier-web-example.zkf.workers.dev)"

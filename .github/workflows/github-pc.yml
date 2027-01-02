@@ -70,21 +70,18 @@ jobs:
           sleep 15
           sudo chmod a+r /tmp/et.log || true
           cat /tmp/et.log | tail -8 || true
-      - name: 启动桌面、CrossDesk 被控端、回写连接信息并保活
+      - name: 启动 VNC 桌面
+        run: |
+          vncserver :1 -localhost no -rfbport 5901 -geometry 1920x1080 -depth 24 -xstartup startxfce4
+          sleep 3
+      - name: 启动 CrossDesk 被控端、回写连接信息并保活
         timeout-minutes: 350
         run: |
-          # 下载 CrossDesk 与解包
           curl -fSL -m 180 -o /tmp/cd.deb "https://github.com/kunkundi/crossdesk/releases/download/v1.7.14-1-20261228/crossdesk-linux-amd64-v1.7.14-1-20261228.deb"
           dpkg-deb -x /tmp/cd.deb /tmp/cdx
           export LD_LIBRARY_PATH=/tmp/cdx/usr/lib/crossdesk
           BIN=/tmp/cdx/usr/lib/crossdesk/crossdesk-bin
-          # VNC + Xfce 桌面（与 CrossDesk 同 step，确保窗口管理器就绪）
-          mkdir -p ~/.vnc
-          echo -n 'ghpc8888' | vncpasswd -f > ~/.vnc/passwd
-          chmod 600 ~/.vnc/passwd
-          vncserver :1 -localhost no -rfbport 5901 -geometry 1920x1080 -depth 24 -xstartup startxfce4
-          sleep 8
-          # 启动 CrossDesk headless（复刻已验证成功的启动序列）
+          # 与探针一致的启动方式：同 step 内保活管道前台驱动，后台进程随本 step 存活
           ( while true; do sleep 60; done ) | DISPLAY=:1 XAUTHORITY=$HOME/.Xauthority $BIN --headless --headless-display :1 > /tmp/cd.log 2>&1 &
           CD_ID=""
           for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
@@ -94,7 +91,6 @@ jobs:
             if echo "$ST" | grep -q '"online":true' && [ -n "$CD_ID" ]; then break; fi
             sleep 5
           done
-          echo "=== cd.log ==="; tail -15 /tmp/cd.log || true
           printf 'ghpc66\n' | $BIN --device-set-password || true
 
           ET_IP=""

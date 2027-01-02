@@ -25,15 +25,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: 安装桌面与 VNC
         run: |
-          for attempt in 1 2 3 4; do
-            echo "apt attempt $attempt"
-            sudo timeout 180 apt-get update -qq -o Acquire::http::Timeout=20 -o Acquire::Retries=3 \
-              -o Dir::Etc::sourcelist="sources.list" -o Dir::Etc::sourceparts="-" -o APT::Get::List-Cleanup="0" && \
-            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o Acquire::http::Timeout=25 \
-              xfce4 xfce4-terminal tigervnc-standalone-server dbus-x11 x11-apps libpulse0 libxkbcommon-x11-0 && break
-            echo "apt attempt $attempt failed, retry"
-            sleep 8
-          done
+          sudo timeout 90 apt-get update -qq -o Acquire::http::Timeout=10 -o Acquire::Retries=1 -o Dir::Etc::sourcelist="sources.list" -o Dir::Etc::sourceparts="-" -o APT::Get::List-Cleanup="0" || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o Acquire::http::Timeout=15 xfce4 xfce4-terminal tigervnc-standalone-server dbus-x11 x11-apps >/dev/null 2>&1
           mkdir -p ~/.vnc
           echo -n 'ghpc8888' | vncpasswd -f > ~/.vnc/passwd
           chmod 600 ~/.vnc/passwd
@@ -75,15 +68,16 @@ jobs:
         run: |
           vncserver :1 -localhost no -rfbport 5901 -geometry 1920x1080 -depth 24 -xstartup startxfce4
           sleep 3
-      - name: 启动 CrossDesk 被控端、回写连接信息并保活
-        timeout-minutes: 350
+      - name: 启动 CrossDesk 被控端（P2P + 硬件编码）
         run: |
+          sudo timeout 90 apt-get update -qq -o Acquire::http::Timeout=10 -o Acquire::Retries=1 || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libpulse0 libxkbcommon-x11-0 libslint0 || true
           curl -fSL -m 180 -o /tmp/cd.deb "https://github.com/kunkundi/crossdesk/releases/download/v1.7.14-1-20261228/crossdesk-linux-amd64-v1.7.14-1-20261228.deb"
           dpkg-deb -x /tmp/cd.deb /tmp/cdx
           export LD_LIBRARY_PATH=/tmp/cdx/usr/lib/crossdesk
           BIN=/tmp/cdx/usr/lib/crossdesk/crossdesk-bin
-          # 与探针一致的启动方式：同 step 内保活管道前台驱动，后台进程随本 step 存活
-          ( while true; do sleep 60; done ) | DISPLAY=:1 XAUTHORITY=$HOME/.Xauthority $BIN --headless --headless-display :1 > /tmp/cd.log 2>&1 &
+          ( while true; do sleep 60; done ) | DISPLAY=:1 $BIN --headless --headless-display :1 > /tmp/cd.log 2>&1 &
+          echo "CD_BIN=$BIN" >> $GITHUB_ENV
           CD_ID=""
           for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
             ST=$($BIN --device-status 2>/dev/null)
@@ -92,8 +86,12 @@ jobs:
             if echo "$ST" | grep -q '"online":true' && [ -n "$CD_ID" ]; then break; fi
             sleep 5
           done
+          echo "CD_ID=$CD_ID" >> $GITHUB_ENV
           printf 'ghpc66\n' | $BIN --device-set-password || true
-
+          echo "CD_FINAL=$($BIN --device-status 2>/dev/null)"
+      - name: 采集组网 IP 与 CrossDesk ID 并回写 connection.json
+        run: |
+          export LD_LIBRARY_PATH=/tmp/cdx/usr/lib/crossdesk
           ET_IP=""
           for i in 1 2 3 4 5 6; do
             INFO=$($ET_CLI -p 127.0.0.1:15888 node info 2>/dev/null | head -40) || true
@@ -114,7 +112,9 @@ jobs:
           git add connection.json
           git commit -m "chore: linux vm connection info" || true
           git push || (git pull --rebase || true && git push) || true
-
+      - name: 保活（虚拟机运行中）
+        timeout-minutes: 350
+        run: |
           MINUTES=${{ inputs.keepalive_minutes }}
           END=$((SECONDS + MINUTES * 60))
           while [ $SECONDS -lt $END ]; do

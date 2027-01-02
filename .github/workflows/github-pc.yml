@@ -37,26 +37,27 @@ jobs:
           echo "ET_CLI=$ET_DIR/easytier-cli" >> $GITHUB_ENV
       - name: 加入 darling-net 免费组网
         run: |
-          PEERS=$(curl -fsSL https://terracotta.glavo.site/nodes | python3 -c "
-          import json,sys,urllib.request
-          nodes=[]
-          for item in json.load(sys.stdin):
-              u=item.get('url') if isinstance(item,dict) else (item if isinstance(item,str) else '')
-              if not u: continue
-              try:
-                  body=urllib.request.urlopen(u,timeout=10).read().decode()
-                  for line in body.splitlines():
-                      line=line.strip()
-                      if line.startswith(('tcp://','udp://','ws://','wss://')) and '<' not in line: nodes.append(line)
-              except Exception: pass
-          print(' '.join(list(dict.fromkeys(nodes))[:20]))
-          ")
-          PEERS="wss://easytier-web-example.zkf.workers.dev tcp://public.easytier.cn:11010 $PEERS"
+          if [ -n '${{ secrets.DARLING_NET_TOKEN }}' ] && [ -n '${{ secrets.DARLING_NET_NETWORK_ID }}' ]; then
+            curl -fsSL -X POST \
+              -H "Authorization: Bearer ${{ secrets.DARLING_NET_TOKEN }}" \
+              -H "Content-Type: application/json" \
+              -d "{\"node_name\":\"github-pc-linux-${{ github.run_id }}\"}" \
+              "https://net.darling02.de5.net/api/networks/${{ secrets.DARLING_NET_NETWORK_ID }}/join" > /tmp/dn.json
+            NET_NAME=$(python3 -c "import json;print(json.load(open('/tmp/dn.json'))['network_name'])")
+            NET_SECRET=$(python3 -c "import json;print(json.load(open('/tmp/dn.json'))['network_secret'])")
+            PEERS=$(python3 -c "import json;print(' '.join(json.load(open('/tmp/dn.json')).get('relay_nodes') or []))")
+            rm -f /tmp/dn.json
+          else
+            NET_NAME="darling-net"
+            NET_SECRET="darling-free-net"
+            PEERS="wss://easytier-web-example.zkf.workers.dev tcp://public.easytier.cn:11010"
+          fi
           echo "peers: $PEERS"
-          sudo -E $ET_BIN --network-name darling-net --network-secret darling-free-net --dhcp --rpc-portal 127.0.0.1:15888 --peers $PEERS --instance-name githubpc > /tmp/et.log 2>&1 &
+          sudo -E $ET_BIN --network-name "$NET_NAME" --network-secret "$NET_SECRET" \
+            --dhcp --rpc-portal 127.0.0.1:15888 --peers $PEERS --instance-name githubpc > /tmp/et.log 2>&1 &
           sleep 15
           sudo chmod a+r /tmp/et.log || true
-          cat /tmp/et.log | tail -5 || true
+          cat /tmp/et.log | tail -8 || true
       - name: 启动 VNC 桌面
         run: |
           vncserver :1 -localhost no -rfbport 5901 -geometry 1920x1080 -depth 24 -xstartup startxfce4
@@ -113,26 +114,21 @@ jobs:
       - name: 加入 darling-net 免费组网
         shell: pwsh
         run: |
-          $peers = New-Object System.Collections.Generic.List[string]
-          try {
-            $raw = Invoke-RestMethod -Uri "https://terracotta.glavo.site/nodes"
-            foreach ($item in $raw) {
-              $u = if ($item.url) { $item.url } else { $item }
-              if (-not $u) { continue }
-              try {
-                $body = (Invoke-WebRequest -Uri $u -UseBasicParsing).Content
-                foreach ($line in $body.Split([char]10)) {
-                  $t = $line.Trim()
-                  if ($t -match '^(tcp|udp|ws|wss)://' -and $t -notmatch '<') { $peers.Add($t) }
-                }
-              } catch {}
-            }
-          } catch {}
-          $uniq = @('wss://easytier-web-example.zkf.workers.dev','tcp://public.easytier.cn:11010') + @($peers | Select-Object -Unique | Select-Object -First 20)
+          $netName = 'darling-net'
+          $netSecret = 'darling-free-net'
+          $peers = @('wss://easytier-web-example.zkf.workers.dev','tcp://public.easytier.cn:11010')
+          if ('${{ secrets.DARLING_NET_TOKEN }}' -and '${{ secrets.DARLING_NET_NETWORK_ID }}') {
+            $headers = @{ Authorization = 'Bearer ${{ secrets.DARLING_NET_TOKEN }}' }
+            $cfg = Invoke-RestMethod -Method Post -Uri "https://net.darling02.de5.net/api/networks/${{ secrets.DARLING_NET_NETWORK_ID }}/join" -Headers $headers -ContentType 'application/json' -Body (@{ node_name = "github-pc-win-${{ github.run_id }}" } | ConvertTo-Json)
+            $netName = $cfg.network_name
+            $netSecret = $cfg.network_secret
+            $peers = @($cfg.relay_nodes)
+          }
+          Write-Host "peers: $($peers -join ' ')"
           Start-Process -FilePath "$($env:ET_DIR)\easytier-core.exe" -ArgumentList @(
-            "--network-name","darling-net","--network-secret","darling-free-net",
+            "--network-name",$netName,"--network-secret",$netSecret,
             "--dhcp","--rpc-portal","127.0.0.1:15888","--instance-name","githubpc",
-            "--peers", ($uniq -join " ")) -WindowStyle Hidden
+            "--peers", ($peers -join " ")) -WindowStyle Hidden
           Start-Sleep -Seconds 15
       - name: 采集组网 IP 并回写 connection.json
         shell: pwsh
@@ -187,24 +183,27 @@ jobs:
           echo "ET_CLI=$ET_DIR/easytier-cli" >> $GITHUB_ENV
       - name: 加入 darling-net 免费组网
         run: |
-          PEERS=$(curl -fsSL https://terracotta.glavo.site/nodes | python3 -c "
-          import json,sys,urllib.request
-          nodes=[]
-          for item in json.load(sys.stdin):
-              u=item.get('url') if isinstance(item,dict) else (item if isinstance(item,str) else '')
-              if not u: continue
-              try:
-                  body=urllib.request.urlopen(u,timeout=10).read().decode()
-                  for line in body.splitlines():
-                      line=line.strip()
-                      if line.startswith(('tcp://','udp://','ws://','wss://')) and '<' not in line: nodes.append(line)
-              except Exception: pass
-          print(' '.join(list(dict.fromkeys(nodes))[:20]))
-          ")
-          PEERS="wss://easytier-web-example.zkf.workers.dev tcp://public.easytier.cn:11010 $PEERS"
+          if [ -n '${{ secrets.DARLING_NET_TOKEN }}' ] && [ -n '${{ secrets.DARLING_NET_NETWORK_ID }}' ]; then
+            curl -fsSL -X POST \
+              -H "Authorization: Bearer ${{ secrets.DARLING_NET_TOKEN }}" \
+              -H "Content-Type: application/json" \
+              -d "{\"node_name\":\"github-pc-mac-${{ github.run_id }}\"}" \
+              "https://net.darling02.de5.net/api/networks/${{ secrets.DARLING_NET_NETWORK_ID }}/join" > /tmp/dn.json
+            NET_NAME=$(python3 -c "import json;print(json.load(open('/tmp/dn.json'))['network_name'])")
+            NET_SECRET=$(python3 -c "import json;print(json.load(open('/tmp/dn.json'))['network_secret'])")
+            PEERS=$(python3 -c "import json;print(' '.join(json.load(open('/tmp/dn.json')).get('relay_nodes') or []))")
+            rm -f /tmp/dn.json
+          else
+            NET_NAME="darling-net"
+            NET_SECRET="darling-free-net"
+            PEERS="wss://easytier-web-example.zkf.workers.dev tcp://public.easytier.cn:11010"
+          fi
           echo "peers: $PEERS"
-          sudo -E $ET_BIN --network-name darling-net --network-secret darling-free-net --dhcp --rpc-portal 127.0.0.1:15888 --peers $PEERS --instance-name githubpc > /tmp/et.log 2>&1 &
+          sudo -E $ET_BIN --network-name "$NET_NAME" --network-secret "$NET_SECRET" \
+            --dhcp --rpc-portal 127.0.0.1:15888 --peers $PEERS --instance-name githubpc > /tmp/et.log 2>&1 &
           sleep 15
+          sudo chmod a+r /tmp/et.log || true
+          cat /tmp/et.log | tail -8 || true
       - name: 采集组网 IP 并回写 connection.json
         run: |
           ET_IP=""

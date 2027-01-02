@@ -1,0 +1,23 @@
+name: cd-probe6
+on:
+  workflow_dispatch:
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: diag
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libpulse0 xfce4 >/dev/null 2>&1 || true
+          curl -fSL -m 180 -o /tmp/cd.deb "https://github.com/kunkundi/crossdesk/releases/download/v1.7.14-1-20261228/crossdesk-linux-amd64-v1.7.14-1-20261228.deb"
+          dpkg-deb -x /tmp/cd.deb /tmp/cdx
+          export LD_LIBRARY_PATH=/tmp/cdx/usr/lib/crossdesk
+          BIN=/tmp/cdx/usr/lib/crossdesk/crossdesk-bin
+          ( while true; do sleep 60; done ) | $BIN --headless --headless-size 1920x1080 --headless-session startxfce4 > /tmp/cd.log 2>&1 &
+          sleep 18
+          echo "=== CONSOLE ==="
+          tail -20 /tmp/cd.log
+          echo "=== DETAIL ==="
+          tail -25 ~/.cache/CrossDesk/logs/crossdesk.log
+          echo "=== STATUS ==="
+          $BIN --device-status

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ type ConnInfo struct {
 	Port       int    `json:"port"`
 	Password   string `json:"password"`
 	RunnerPeer string `json:"runner_peer,omitempty"`
+	StartedAt  string `json:"started_at,omitempty"`
 }
 
 type VMRun struct {
@@ -415,8 +417,44 @@ func saveToken(key string) {
 	os.WriteFile(filepath.Join(dir, "token"), []byte(key), 0600)
 }
 
+// restoreActiveVM 后端重启后从连接信息恢复仍在保活中的虚拟机，避免重复申请
+func restoreActiveVM() {
+	token := getToken()
+	if token == "" {
+		return
+	}
+	const ownerRepo = "DarlingZeroTwo-Cloud/github-pc"
+	conn := fetchConn(token, ownerRepo, time.Time{})
+	if conn == nil || conn.Host == "" {
+		return
+	}
+	c, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", conn.Host, conn.Port), 3*time.Second)
+	if err != nil {
+		return
+	}
+	c.Close()
+	started, err := time.Parse(time.RFC3339, conn.StartedAt)
+	if err != nil {
+		started = time.Now()
+	}
+	run := &VMRun{
+		Owner: "DarlingZeroTwo-Cloud", Repo: "github-pc", OS: "linux",
+		Phase: "ready", PhaseText: "虚拟机已就绪，可以连接桌面", Conn: conn,
+		StartedAt: started, StopAt: started.Add(330 * time.Minute), KeepaliveMin: 330,
+		stopCh: make(chan struct{}),
+	}
+	run.setPhase("ready", "已恢复运行中的虚拟机桌面")
+	state.mu.Lock()
+	state.vmRuns[ownerRepo] = run
+	state.mu.Unlock()
+	go pollRun(run, started.Add(-20*time.Minute))
+	logLine("[restore] active VM " + conn.Host + fmt.Sprintf(":%d", conn.Port))
+}
+
 func main() {
 	loadSavedToken()
+	go ensureNetwork()
+	go restoreActiveVM()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/login", handleLogin)
 	mux.HandleFunc("/api/repos", func(w http.ResponseWriter, r *http.Request) {

@@ -249,7 +249,8 @@ func fetchConn(token, ownerRepo string, dispatchAt time.Time) *ConnInfo {
 			return nil
 		}
 	}
-	return &ConnInfo{Host: full.Host, Port: full.Port, Password: full.Password, RunnerPeer: full.RunnerPeer}
+	return &ConnInfo{Host: full.Host, Port: full.Port, Password: full.Password,
+		RunnerPeer: full.RunnerPeer, StartedAt: full.StartedAt}
 }
 
 func getToken() string {

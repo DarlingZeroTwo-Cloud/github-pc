@@ -301,7 +301,26 @@ func fetchPeers() []string {
 
 // ============ 启动 / 状态 ============
 
+func ensureCommonConnectors() {
+	for _, cli := range cliCandidates() {
+		if !fileExists(cli) {
+			continue
+		}
+		const portal = "127.0.0.1:15888"
+		out, err := exec.Command(cli, "-p", portal, "connector", "list").Output()
+		if err != nil {
+			continue
+		}
+		if !strings.Contains(string(out), "easytier-web-example.zkf.workers.dev") {
+			exec.Command(cli, "-p", portal, "connector", "add",
+				"wss://easytier-web-example.zkf.workers.dev").Run()
+		}
+		return
+	}
+}
+
 func ensureNetwork() {
+	ensureCommonConnectors()
 	if ip := queryIP(); ip != "" {
 		etMu.Lock()
 		etIP = ip

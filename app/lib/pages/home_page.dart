@@ -40,6 +40,7 @@ class _HomePageState extends State<HomePage> with WindowListener {
   Map<String, dynamic>? _vm;
   bool _starting = false;
   bool _fullscreen = false;
+  bool _crossDeskLaunching = false;
   bool _controlHintVisible = false;
   Timer? _statusTimer;
   Timer? _controlHintTimer;
@@ -817,13 +818,61 @@ class _HomePageState extends State<HomePage> with WindowListener {
     );
   }
 
+  Future<void> _openCrossDesk(Map<String, dynamic> conn) async {
+    setState(() => _crossDeskLaunching = true);
+    try {
+      await Backend.instance.launchCrossDesk(
+        (conn['crossdesk_id'] ?? '') as String,
+        (conn['crossdesk_password'] ?? '') as String,
+      );
+      _banner('已拉起 CrossDesk 高清桌面，正在自动连接…');
+    } catch (e) {
+      _banner('拉起 CrossDesk 失败：$e');
+    } finally {
+      if (mounted) setState(() => _crossDeskLaunching = false);
+    }
+  }
+
   Widget _screen(String phase) {
     final conn = _vm?['conn'] as Map<String, dynamic>?;
     if (phase == 'ready' && conn != null) {
+      final crossDeskId = (conn['crossdesk_id'] ?? '') as String;
+      final isCrossDesk = (conn['protocol'] == 'crossdesk') && crossDeskId.isNotEmpty;
       return Container(
         color: Colors.black,
         padding: _fullscreen ? EdgeInsets.zero : const EdgeInsets.all(10),
-        child: LayoutBuilder(
+        child: isCrossDesk
+            ? Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.desktop_windows_outlined, color: Colors.white70, size: 48),
+                    const SizedBox(height: 16),
+                    const Text('CrossDesk 高清桌面已就绪',
+                        style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w500)),
+                    const SizedBox(height: 6),
+                    Text('设备 ID $crossDeskId · P2P 直连 · 硬件编码',
+                        style: TextStyle(color: Colors.white54, fontSize: 12)),
+                    const SizedBox(height: 24),
+                    ElevatedButton.icon(
+                      onPressed: _crossDeskLaunching ? null : () => _openCrossDesk(conn),
+                      icon: _crossDeskLaunching
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.open_in_new, size: 16),
+                      label: Text(_crossDeskLaunching ? '正在拉起 CrossDesk…' : '进入桌面'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF238636),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('首次使用会自动下载 CrossDesk 便携版；全屏键鼠由 CrossDesk 窗口接管',
+                        style: TextStyle(color: Colors.white38, fontSize: 11)),
+                  ],
+                ),
+              )
+            : LayoutBuilder(
           builder: (context, constraints) => Center(
             child: SizedBox(
               width: constraints.maxWidth,

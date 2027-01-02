@@ -72,6 +72,7 @@ class _HomePageState extends State<HomePage> with WindowListener {
           _selectedRepo = list.first['full_name'] as String;
         }
       });
+      _refreshStatus();
     } catch (e) {
       if (!mounted) return;
       setState(() => _loadingRepos = false);
@@ -431,14 +432,16 @@ class _HomePageState extends State<HomePage> with WindowListener {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: const BoxDecoration(
           color: Colors.white, border: Border(bottom: BorderSide(color: border))),
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 12,
-        runSpacing: 8,
+      child: Row(
         children: [
-          Text(_selectedRepo ?? '未选择仓库',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: ink)),
+          Flexible(
+            child: Text(_selectedRepo ?? '未选择仓库',
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: ink)),
+          ),
+          const SizedBox(width: 10),
           Container(width: 1, height: 18, color: border),
+          const SizedBox(width: 10),
           // 系统选择
           SizedBox(
             height: 30,
@@ -473,11 +476,14 @@ class _HomePageState extends State<HomePage> with WindowListener {
               ),
             ),
           ),
+          const SizedBox(width: 10),
           const Spacer(),
-          if (phase == 'ready')
+          if (phase == 'ready') ...[
             Text('保活剩余 ${remain ~/ 60}时${remain % 60}分',
                 style: const TextStyle(fontSize: 12.5, color: muted)),
-          if (errors.isNotEmpty)
+            const SizedBox(width: 10),
+          ],
+          if (errors.isNotEmpty) ...[
             OutlinedButton.icon(
               onPressed: () => _showErrors('开机过程中的全部错误', errors),
               icon: const Icon(Icons.error_outline, size: 15, color: Color(0xFFCF222E)),
@@ -489,7 +495,9 @@ class _HomePageState extends State<HomePage> with WindowListener {
                 minimumSize: const Size(0, 32),
               ),
             ),
-          if (phase == 'ready')
+            const SizedBox(width: 10),
+          ],
+          if (phase == 'ready') ...[
             OutlinedButton.icon(
               onPressed: _stopVM,
               icon: const Icon(Icons.power_settings_new, size: 15),
@@ -497,19 +505,21 @@ class _HomePageState extends State<HomePage> with WindowListener {
               style: OutlinedButton.styleFrom(
                 foregroundColor: ink, side: const BorderSide(color: border),
                 minimumSize: const Size(0, 32)),
-            )
-          else
-            FilledButton.icon(
-              onPressed: _starting ? null : _startVM,
-              icon: _starting
-                  ? const SizedBox(
-                      width: 15, height: 15,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Icon(Icons.play_arrow, size: 17),
-              label: Text(_starting ? '申请中…' : '开机'),
-              style: FilledButton.styleFrom(
-                backgroundColor: accent, minimumSize: const Size(88, 32)),
             ),
+            const SizedBox(width: 10),
+          ],
+          // 「开机」按钮在任何状态下都常驻可见，ready 时可与「关机」并存，方便换系统/重新申请
+          FilledButton.icon(
+            onPressed: _starting ? null : _startVM,
+            icon: _starting
+                ? const SizedBox(
+                    width: 15, height: 15,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Icon(Icons.play_arrow, size: 17),
+            label: Text(_starting ? '申请中…' : '开机'),
+            style: FilledButton.styleFrom(
+              backgroundColor: accent, minimumSize: const Size(88, 32)),
+          ),
         ],
       ),
     );

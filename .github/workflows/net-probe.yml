@@ -1,0 +1,14 @@
+name: net-probe
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: probe
+        run: |
+          echo "RUNNER_IP=$(curl -fsSL --max-time 8 https://api.ipify.org)"
+          for host in 183.66.27.22:39409 183.193.174.75:11010 183.193.174.75:5901 public.easytier.cn:11010; do
+            timeout 5 bash -c "cat < /dev/null > /dev/tcp/$host" && echo "OK $host" || echo "FAIL $host"
+          done

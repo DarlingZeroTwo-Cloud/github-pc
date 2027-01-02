@@ -45,6 +45,9 @@ func (r *VMRun) addError(msg string) {
 }
 
 func (r *VMRun) setPhase(phase, text string) {
+	if r.Phase == phase && r.PhaseText == text {
+		return
+	}
 	r.Phase = phase
 	r.PhaseText = text
 	stamp := time.Now().Format("15:04:05")

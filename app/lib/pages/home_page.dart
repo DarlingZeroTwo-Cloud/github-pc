@@ -833,15 +833,64 @@ class _HomePageState extends State<HomePage> with WindowListener {
     }
   }
 
+  Future<void> _openRDP(Map<String, dynamic> conn) async {
+    setState(() => _crossDeskLaunching = true);
+    try {
+      await Backend.instance.launchRDP(
+        (conn['host'] ?? '') as String,
+        (conn['port'] ?? 3389) as int,
+        (conn['username'] ?? 'runneradmin') as String,
+        (conn['password'] ?? '') as String,
+      );
+      _banner('已拉起 Windows RDP 桌面（Tailscale + 3389）…');
+    } catch (e) {
+      _banner('拉起 RDP 失败：$e');
+    } finally {
+      if (mounted) setState(() => _crossDeskLaunching = false);
+    }
+  }
+
   Widget _screen(String phase) {
     final conn = _vm?['conn'] as Map<String, dynamic>?;
     if (phase == 'ready' && conn != null) {
       final crossDeskId = (conn['crossdesk_id'] ?? '') as String;
       final isCrossDesk = (conn['protocol'] == 'crossdesk') && crossDeskId.isNotEmpty;
+      final isRDP = conn['protocol'] == 'rdp';
       return Container(
         color: Colors.black,
         padding: _fullscreen ? EdgeInsets.zero : const EdgeInsets.all(10),
-        child: isCrossDesk
+        child: isRDP
+            ? Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.desktop_windows_outlined, color: Colors.white70, size: 48),
+                    const SizedBox(height: 16),
+                    const Text('Windows RDP 桌面已就绪',
+                        style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w500)),
+                    const SizedBox(height: 6),
+                    Text('Tailscale ${conn['host']} · 3389 · 原生 RDP',
+                        style: TextStyle(color: Colors.white54, fontSize: 12)),
+                    const SizedBox(height: 24),
+                    ElevatedButton.icon(
+                      onPressed: _crossDeskLaunching ? null : () => _openRDP(conn),
+                      icon: _crossDeskLaunching
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.open_in_new, size: 16),
+                      label: Text(_crossDeskLaunching ? '正在拉起 RDP…' : '进入桌面'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF238636),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('全屏键鼠由 Windows RDP 窗口接管，流畅度最佳',
+                        style: TextStyle(color: Colors.white38, fontSize: 11)),
+                  ],
+                ),
+              )
+            : isCrossDesk
             ? Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

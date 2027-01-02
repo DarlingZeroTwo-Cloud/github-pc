@@ -16,11 +16,14 @@ import (
 // ============ 全局状态 ============
 
 type ConnInfo struct {
-	Host       string `json:"host"`
-	Port       int    `json:"port"`
-	Password   string `json:"password"`
-	RunnerPeer string `json:"runner_peer,omitempty"`
-	StartedAt  string `json:"started_at,omitempty"`
+	Host              string `json:"host"`
+	Port              int    `json:"port"`
+	Password          string `json:"password"`
+	RunnerPeer        string `json:"runner_peer,omitempty"`
+	StartedAt         string `json:"started_at,omitempty"`
+	Protocol          string `json:"protocol,omitempty"`            // vnc | crossdesk
+	CrossDeskID       string `json:"crossdesk_id,omitempty"`        // 9 位设备 ID
+	CrossDeskPassword string `json:"crossdesk_password,omitempty"`  // 6 位连接密码
 }
 
 type VMRun struct {
@@ -498,6 +501,7 @@ func main() {
 	mux.HandleFunc("/api/vm/list", handleVMList)
 	mux.HandleFunc("/api/net/status", handleNetStatus)
 	mux.HandleFunc("/api/diagnose", handleDiagnose)
+	mux.HandleFunc("/api/crossdesk/launch", handleCrossDeskLaunch)
 	mux.HandleFunc("/api/ping", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]string{"pong": "github-pc-backend", "version": "2.0"})
 	})

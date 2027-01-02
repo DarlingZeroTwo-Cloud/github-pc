@@ -29,8 +29,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: 安装桌面与 VNC
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq xfce4 xfce4-terminal tigervnc-standalone-server dbus-x11 x11-apps >/dev/null 2>&1
+          sudo timeout 90 apt-get update -qq -o Acquire::http::Timeout=10 -o Acquire::Retries=1 -o Dir::Etc::sourcelist="sources.list" -o Dir::Etc::sourceparts="-" -o APT::Get::List-Cleanup="0" || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o Acquire::http::Timeout=15 xfce4 xfce4-terminal tigervnc-standalone-server dbus-x11 x11-apps >/dev/null 2>&1
           mkdir -p ~/.vnc
           echo -n 'ghpc8888' | vncpasswd -f > ~/.vnc/passwd
           chmod 600 ~/.vnc/passwd

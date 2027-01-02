@@ -1,11 +1,1 @@
-{
-  "protocol": "rdp",
-  "port": 3389,
-  "host": "100.116.145.72",
-  "started_at": "2027-01-02T09:13:05Z",
-  "username": "runneradmin",
-  "password": "Ghpc@2027",
-  "note": "GitHub PC Windows 虚拟机（Tailscale + RDP）",
-  "ready": true,
-  "os": "windows"
-}
+{"os":"macos","protocol":"vnc","host":"100.123.13.94","port":5900,"password":"ghpc8888","ready":true,"note":"GitHub PC macOS 虚拟机（Tailscale + VNC）","started_at":"2027-01-02T09:57:31Z"}

@@ -241,6 +241,8 @@ func fetchConn(token, ownerRepo string, dispatchAt time.Time) *ConnInfo {
 		Protocol          string `json:"protocol"`
 		CrossDeskID       string `json:"crossdesk_id"`
 		CrossDeskPassword string `json:"crossdesk_password"`
+		OS                string `json:"os"`
+		Username          string `json:"username"`
 	}
 	if json.Unmarshal(content, &full) != nil || full.Host == "" || !full.Ready {
 		return nil
@@ -255,7 +257,7 @@ func fetchConn(token, ownerRepo string, dispatchAt time.Time) *ConnInfo {
 	return &ConnInfo{Host: full.Host, Port: full.Port, Password: full.Password,
 		RunnerPeer: full.RunnerPeer, StartedAt: full.StartedAt,
 		Protocol: full.Protocol, CrossDeskID: full.CrossDeskID,
-		CrossDeskPassword: full.CrossDeskPassword}
+		CrossDeskPassword: full.CrossDeskPassword, OS: full.OS, Username: full.Username}
 }
 
 func getToken() string {

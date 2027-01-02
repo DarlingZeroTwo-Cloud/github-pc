@@ -85,7 +85,10 @@ jobs:
           vncserver :1 -localhost no -rfbport 5901 -geometry 1920x1080 -depth 24 -xstartup startxfce4
           sleep 8
           # 启动 CrossDesk headless（复刻已验证成功的启动序列）
-          ( while true; do sleep 60; done ) | DISPLAY=:1 XAUTHORITY=$HOME/.Xauthority $BIN --headless --headless-display :1 > /tmp/cd.log 2>&1 &
+          nohup setsid bash -c '( while true; do sleep 60; done ) | DISPLAY=:1 XAUTHORITY="$HOME/.Xauthority" "$1" --headless --headless-display :1' _ "$BIN" > /tmp/cd.log 2>&1 < /dev/null &
+          sleep 15
+          echo "=== headless ps ==="; ps aux | grep crossdesk-bin | grep -v grep | head -3 || true
+          echo "=== cd.log early ==="; cat /tmp/cd.log || true
           CD_ID=""
           for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
             ST=$($BIN --device-status 2>/dev/null)

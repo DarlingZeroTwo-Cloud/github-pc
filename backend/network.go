@@ -311,9 +311,10 @@ func ensureCommonConnectors() {
 		if err != nil {
 			continue
 		}
-		if !strings.Contains(string(out), "easytier-web-example.zkf.workers.dev") {
-			exec.Command(cli, "-p", portal, "connector", "add",
-				"wss://easytier-web-example.zkf.workers.dev").Run()
+		for _, relay := range []string{"wss://relay.darling02.de5.net", "wss://easytier-web-example.zkf.workers.dev"} {
+			if !strings.Contains(string(out), relay) {
+				exec.Command(cli, "-p", portal, "connector", "add", relay).Run()
+			}
 		}
 		return
 	}
@@ -339,7 +340,7 @@ func ensureNetwork() {
 		netName, netSecret, peers = cfg.NetworkName, cfg.NetworkSecret, cfg.RelayNodes
 		fmt.Println("[net] using darling-net control plane, relays:", strings.Join(peers, " "))
 	} else {
-		peers = append([]string{"wss://easytier-web-example.zkf.workers.dev", "tcp://public.easytier.cn:11010"}, fetchPeers()...)
+		peers = append([]string{"wss://relay.darling02.de5.net", "wss://easytier-web-example.zkf.workers.dev", "tcp://public.easytier.cn:11010"}, fetchPeers()...)
 	}
 
 	args := []string{
@@ -457,6 +458,22 @@ func connectRunnerPeers(peerList string) {
 			continue
 		}
 		existing := string(existingOut)
+		// 清理历史 VM 残留的 runner connector，避免每开一次机累积一批失效公网节点
+		keep := map[string]bool{
+			"wss://relay.darling02.de5.net/": true,
+			"tcp://183.66.27.22:39409":       true,
+		}
+		for _, u := range strings.Fields(peerList) {
+			keep[u] = true
+		}
+		reURL := regexp.MustCompile(`url:\s*"([^"]+)"`)
+		for _, m := range reURL.FindAllStringSubmatch(existing, -1) {
+			u := m[1]
+			if u == "" || keep[u] {
+				continue
+			}
+			exec.Command(cli, "-p", portal, "connector", "remove", u).Run()
+		}
 		for _, u := range strings.Fields(peerList) {
 			if !strings.Contains(u, "://") || strings.Contains(existing, u) {
 				continue

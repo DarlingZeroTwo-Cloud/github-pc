@@ -9,13 +9,8 @@ environment:
   flutter: ">=3.0.0"
 
 dependencies:
-  dart_rfb: ^0.7.0
-  # dart_rfb:
-  # git:
-  #   path: dart-rfb/
-  #   ref: main
-  #   url: https://github.com/Goddchen/dart-rfb
-  # path: ../dart-rfb
+  dart_rfb:
+    path: ../dart_rfb
   flutter:
     sdk: flutter
   fpdart: ^0.4.0

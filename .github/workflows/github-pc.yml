@@ -77,15 +77,20 @@ jobs:
           mkfifo /tmp/cd.fifo
           ( tail -f /tmp/cd.fifo | DISPLAY=:1 $BIN --headless --headless-display :1 > /tmp/cd.log 2>&1 ) &
           echo "CD_BIN=$BIN" >> $GITHUB_ENV
-          for i in 1 2 3 4 5 6; do
+          CD_ID=""
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
             ST=$($BIN --device-status 2>/dev/null)
             echo "cd-status[$i]=$ST"
-            echo "$ST" | grep -q '"online":true' && break
+            CD_ID=$(echo "$ST" | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('data',{}).get('device_id',''))" 2>/dev/null || true)
+            if echo "$ST" | grep -q '"online":true' && [ -n "$CD_ID" ]; then break; fi
             sleep 5
           done
+          echo "CD_ID=$CD_ID" >> $GITHUB_ENV
           printf 'ghpc66\n' | $BIN --device-set-password || true
+          echo "CD_FINAL=$($BIN --device-status 2>/dev/null)"
       - name: 采集组网 IP 与 CrossDesk ID 并回写 connection.json
         run: |
+          export LD_LIBRARY_PATH=/tmp/cdx/usr/lib/crossdesk
           ET_IP=""
           for i in 1 2 3 4 5 6; do
             INFO=$($ET_CLI -p 127.0.0.1:15888 node info 2>/dev/null | head -40) || true
@@ -96,7 +101,6 @@ jobs:
           RUNNER_IP=$(curl -fsSL --max-time 8 https://api.ipify.org || true)
           RUNNER_PEER=""
           if [ -n "$RUNNER_IP" ]; then RUNNER_PEER="tcp://$RUNNER_IP:11010 udp://$RUNNER_IP:11010 quic://$RUNNER_IP:11012"; fi
-          CD_ID=$($CD_BIN --device-status 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin).get('data',{}).get('device_id',''))" 2>/dev/null || true)
           echo "ET_IP=$ET_IP RUNNER_PEER=$RUNNER_PEER CD_ID=$CD_ID"
           cat > connection.json <<EOF
           {"os":"linux","protocol":"crossdesk","host":"$ET_IP","port":5901,"password":"ghpc8888","crossdesk_id":"$CD_ID","crossdesk_password":"ghpc66","ready":true,"runner_peer":"$RUNNER_PEER","note":"GitHub PC Linux 虚拟机","started_at":"$(date -u +%FT%TZ)"}

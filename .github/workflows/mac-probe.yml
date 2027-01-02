@@ -1,0 +1,27 @@
+name: mac-probe
+on:
+  workflow_dispatch:
+jobs:
+  p:
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - name: Tailscale + VNC 探针
+        run: |
+          echo "=== 安装 Tailscale pkg ==="
+          curl -fsSL -o /tmp/ts.pkg https://pkgs.tailscale.com/stable/Tailscale-1.106.7-macos.pkg
+          sudo installer -pkg /tmp/ts.pkg -target /
+          TS="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+          echo "=== tailscale up ==="
+          sudo $TS up --auth-key="${{ secrets.TS_AUTHKEY }}" --advertise-tags=tag:ghpc --hostname=ghpc-mac-probe
+          sleep 5
+          echo "TS_IP=$(sudo $TS ip -4)"
+          echo "=== 开启屏幕共享 VNC ==="
+          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
+            -activate -configure -access -on -clientopts -setvnclegacy -vnclegacy yes \
+            -clientopts -setvncpw -vncpw ghpc8888 -restart -agent -priv
+          sleep 3
+          echo "=== 自检 5900 ==="
+          nc -z 127.0.0.1 5900 && echo "VNC_5900_OPEN" || echo "VNC_5900_CLOSED"
+          echo "=== 保活 5 分钟 ==="
+          sleep 300

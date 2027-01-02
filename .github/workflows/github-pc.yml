@@ -174,64 +174,30 @@ jobs:
     timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
+      - name: 安装 Tailscale 并加入 tailnet
+        run: |
+          brew install tailscale
+          TSD="$(brew --prefix)/opt/tailscale/bin/tailscaled"
+          TS="$(brew --prefix)/bin/tailscale"
+          nohup sudo "$TSD" --tun=userspace-networking --socks5-server=127.0.0.1:1055 \
+            --state=/tmp/ts.state --socket=/tmp/ts.sock > /tmp/tsd.log 2>&1 &
+          sleep 4
+          sudo "$TS" --socket=/tmp/ts.sock up --auth-key="${{ secrets.TS_AUTHKEY }}" \
+            --advertise-tags=tag:ghpc --hostname=ghpc-mac
+          IP=$(sudo "$TS" --socket=/tmp/ts.sock ip -4)
+          echo "TS_IP=$IP"
+          echo "TS_IP=$IP" >> $GITHUB_ENV
       - name: 开启 macOS 屏幕共享 (VNC)
         run: |
           sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
-            -activate -configure -access -on \
-            -clientopts -setvnclegacy -vnclegacy yes \
-            -clientopts -setvncpw -vncpw ghpc8888 \
-            -restart -agent -priv
-          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart -agent -restart
+            -activate -configure -access -on -clientopts -setvnclegacy -vnclegacy yes \
+            -clientopts -setvncpw -vncpw ghpc8888 -restart -agent -priv
           sleep 3
-      - name: 安装 darling-net 组网引擎
+          nc -z 127.0.0.1 5900 && echo "VNC_5900_OPEN"
+      - name: 回写 connection.json 并保活
         run: |
-          mkdir -p /tmp/et
-          curl -fsSL -o /tmp/et/et.zip https://github.com/EasyTier/EasyTier/releases/download/v2.7.2/easytier-macos-x86_64-v2.7.2.zip || \
-          curl -fsSL -o /tmp/et/et.zip https://github.com/EasyTier/EasyTier/releases/download/v2.7.2/easytier-macos-aarch64-v2.7.2.zip
-          cd /tmp/et && unzip -o et.zip
-          ET_DIR=$(find /tmp/et -maxdepth 1 -type d -name 'easytier*' | head -1)
-          echo "ET_BIN=$ET_DIR/easytier-core" >> $GITHUB_ENV
-          echo "ET_CLI=$ET_DIR/easytier-cli" >> $GITHUB_ENV
-      - name: 加入 darling-net 免费组网
-        run: |
-          if [ -n '${{ secrets.DARLING_NET_TOKEN }}' ] && [ -n '${{ secrets.DARLING_NET_NETWORK_ID }}' ]; then
-            curl -fsSL -X POST \
-              -H "Authorization: Bearer ${{ secrets.DARLING_NET_TOKEN }}" \
-              -H "Content-Type: application/json" \
-              -d "{\"node_name\":\"github-pc-mac-${{ github.run_id }}\"}" \
-              "https://net.darling02.de5.net/api/networks/${{ secrets.DARLING_NET_NETWORK_ID }}/join" > /tmp/dn.json
-            NET_NAME=$(python3 -c "import json;print(json.load(open('/tmp/dn.json'))['network_name'])")
-            NET_SECRET=$(python3 -c "import json;print(json.load(open('/tmp/dn.json'))['network_secret'])")
-            PEERS=$(python3 -c "import json;print(' '.join(json.load(open('/tmp/dn.json')).get('relay_nodes') or []))")
-            rm -f /tmp/dn.json
-          else
-            NET_NAME="darling-net"
-            NET_SECRET="darling-free-net"
-            PEERS="wss://easytier-web-example.zkf.workers.dev tcp://public.easytier.cn:11010"
-          fi
-          PEERS="$PEERS wss://relay.darling02.de5.net"
-          if [ -n '${{ inputs.local_peer }}' ]; then PEERS="$PEERS ${{ inputs.local_peer }}"; fi
-          echo "peers: $PEERS"
-          sudo -E $ET_BIN --network-name "$NET_NAME" --network-secret "$NET_SECRET" \
-            --dhcp --rpc-portal 127.0.0.1:15888 --peers $PEERS --instance-name githubpc > /tmp/et.log 2>&1 &
-          sleep 15
-          sudo chmod a+r /tmp/et.log || true
-          cat /tmp/et.log | tail -8 || true
-      - name: 采集组网 IP 并回写 connection.json
-        run: |
-          ET_IP=""
-          for i in 1 2 3 4 5 6; do
-            INFO=$($ET_CLI -p 127.0.0.1:15888 node info 2>/dev/null | head -40) || true
-            IP=$(echo "$INFO" | grep -oE '(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3})' | head -1)
-            if [ -n "$IP" ]; then ET_IP="$IP"; break; fi
-            sleep 10
-          done
-          RUNNER_IP=$(curl -fsSL --max-time 8 https://api.ipify.org || true)
-          RUNNER_PEER=""
-          if [ -n "$RUNNER_IP" ]; then RUNNER_PEER="tcp://$RUNNER_IP:11010 udp://$RUNNER_IP:11010 quic://$RUNNER_IP:11012"; fi
-          echo "ET_IP=$ET_IP RUNNER_PEER=$RUNNER_PEER"
           cat > connection.json <<EOF
-          {"os":"macos","protocol":"vnc","host":"$ET_IP","port":5900,"password":"ghpc8888","ready":true,"runner_peer":"$RUNNER_PEER","note":"GitHub PC macOS 虚拟机","started_at":"$(date -u +%FT%TZ)"}
+          {"os":"macos","protocol":"vnc","host":"$TS_IP","port":5900,"password":"ghpc8888","ready":true,"note":"GitHub PC macOS 虚拟机（Tailscale + VNC）","started_at":"$(date -u +%FT%TZ)"}
           EOF
           sed -i '' 's/^          //' connection.json || sed -i 's/^          //' connection.json
           git config user.name "github-actions"
@@ -239,9 +205,6 @@ jobs:
           git add connection.json
           git commit -m "chore: macos vm connection info" || true
           git push || (git pull --rebase || true && git push) || true
-      - name: 保活（虚拟机运行中）
-        timeout-minutes: 350
-        run: |
           MINUTES=${{ inputs.keepalive_minutes }}
           END=$((SECONDS + MINUTES * 60))
           while [ $SECONDS -lt $END ]; do

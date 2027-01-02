@@ -29,8 +29,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: 安装桌面与 VNC
         run: |
-          sudo timeout 90 apt-get update -qq -o Acquire::http::Timeout=10 -o Acquire::Retries=1 -o Dir::Etc::sourcelist="sources.list" -o Dir::Etc::sourceparts="-" -o APT::Get::List-Cleanup="0" || true
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o Acquire::http::Timeout=15 xfce4 xfce4-terminal tigervnc-standalone-server dbus-x11 x11-apps >/dev/null 2>&1
+          for attempt in 1 2 3 4; do
+            echo "apt attempt $attempt"
+            sudo timeout 180 apt-get update -qq -o Acquire::http::Timeout=20 -o Acquire::Retries=3 && \
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o Acquire::http::Timeout=25 \
+              xfce4 xfce4-terminal tigervnc-standalone-server dbus-x11 x11-apps libpulse0 libxkbcommon-x11-0 && break
+            echo "apt attempt $attempt failed, retry"
+            sleep 8
+          done
           mkdir -p ~/.vnc
           echo -n 'ghpc8888' | vncpasswd -f > ~/.vnc/passwd
           chmod 600 ~/.vnc/passwd
@@ -60,7 +66,7 @@ jobs:
             NET_SECRET="darling-free-net"
             PEERS="wss://easytier-web-example.zkf.workers.dev tcp://public.easytier.cn:11010"
           fi
-          PEERS="$PEERS wss://easytier-web-example.zkf.workers.dev"
+          PEERS="$PEERS wss://relay.darling02.de5.net"
           if [ -n '${{ inputs.local_peer }}' ]; then PEERS="$PEERS ${{ inputs.local_peer }}"; fi
           echo "peers: $PEERS"
           sudo -E $ET_BIN --network-name "$NET_NAME" --network-secret "$NET_SECRET" \
@@ -68,12 +74,36 @@ jobs:
           sleep 15
           sudo chmod a+r /tmp/et.log || true
           cat /tmp/et.log | tail -8 || true
-      - name: 启动 VNC 桌面
+      - name: 启动桌面、CrossDesk 被控端、回写连接信息并保活
+        timeout-minutes: 350
         run: |
+          # 下载 CrossDesk 与解包
+          curl -fSL -m 180 -o /tmp/cd.deb "https://github.com/kunkundi/crossdesk/releases/download/v1.7.14-1-20261228/crossdesk-linux-amd64-v1.7.14-1-20261228.deb"
+          dpkg-deb -x /tmp/cd.deb /tmp/cdx
+          export LD_LIBRARY_PATH=/tmp/cdx/usr/lib/crossdesk
+          BIN=/tmp/cdx/usr/lib/crossdesk/crossdesk-bin
+          # VNC + Xfce 桌面（与 CrossDesk 同 step，确保窗口管理器就绪）
+          mkdir -p ~/.vnc
+          echo -n 'ghpc8888' | vncpasswd -f > ~/.vnc/passwd
+          chmod 600 ~/.vnc/passwd
           vncserver :1 -localhost no -rfbport 5901 -geometry 1920x1080 -depth 24 -xstartup startxfce4
-          sleep 3
-      - name: 采集组网 IP 并回写 connection.json
-        run: |
+          sleep 8
+          # 启动 CrossDesk headless（复刻已验证成功的启动序列）
+          nohup setsid bash -c '( while true; do sleep 60; done ) | DISPLAY=:1 XAUTHORITY="$HOME/.Xauthority" "$1" --headless --headless-display :1' _ "$BIN" > /tmp/cd.log 2>&1 < /dev/null &
+          sleep 15
+          echo "=== headless ps ==="; ps aux | grep crossdesk-bin | grep -v grep | head -3 || true
+          echo "=== cd.log early ==="; cat /tmp/cd.log || true
+          CD_ID=""
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            ST=$($BIN --device-status 2>/dev/null)
+            echo "cd-status[$i]=$ST"
+            CD_ID=$(echo "$ST" | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('data',{}).get('device_id',''))" 2>/dev/null || true)
+            if echo "$ST" | grep -q '"online":true' && [ -n "$CD_ID" ]; then break; fi
+            sleep 5
+          done
+          echo "=== cd.log ==="; tail -15 /tmp/cd.log || true
+          printf 'ghpc66\n' | $BIN --device-set-password || true
+
           ET_IP=""
           for i in 1 2 3 4 5 6; do
             INFO=$($ET_CLI -p 127.0.0.1:15888 node info 2>/dev/null | head -40) || true
@@ -84,9 +114,9 @@ jobs:
           RUNNER_IP=$(curl -fsSL --max-time 8 https://api.ipify.org || true)
           RUNNER_PEER=""
           if [ -n "$RUNNER_IP" ]; then RUNNER_PEER="tcp://$RUNNER_IP:11010 udp://$RUNNER_IP:11010 quic://$RUNNER_IP:11012"; fi
-          echo "ET_IP=$ET_IP RUNNER_PEER=$RUNNER_PEER"
+          echo "ET_IP=$ET_IP RUNNER_PEER=$RUNNER_PEER CD_ID=$CD_ID"
           cat > connection.json <<EOF
-          {"os":"linux","protocol":"vnc","host":"$ET_IP","port":5901,"password":"ghpc8888","ready":true,"runner_peer":"$RUNNER_PEER","note":"GitHub PC Linux 虚拟机","started_at":"$(date -u +%FT%TZ)"}
+          {"os":"linux","protocol":"crossdesk","host":"$ET_IP","port":5901,"password":"ghpc8888","crossdesk_id":"$CD_ID","crossdesk_password":"ghpc66","ready":true,"runner_peer":"$RUNNER_PEER","note":"GitHub PC Linux 虚拟机","started_at":"$(date -u +%FT%TZ)"}
           EOF
           sed -i 's/^          //' connection.json
           git config user.name "github-actions"
@@ -94,9 +124,7 @@ jobs:
           git add connection.json
           git commit -m "chore: linux vm connection info" || true
           git push || (git pull --rebase || true && git push) || true
-      - name: 保活（虚拟机运行中）
-        timeout-minutes: 350
-        run: |
+
           MINUTES=${{ inputs.keepalive_minutes }}
           END=$((SECONDS + MINUTES * 60))
           while [ $SECONDS -lt $END ]; do
@@ -137,7 +165,7 @@ jobs:
             $netSecret = $cfg.network_secret
             $peers = @($cfg.relay_nodes)
           }
-          $peers += 'wss://easytier-web-example.zkf.workers.dev'
+          $peers += 'wss://relay.darling02.de5.net'
           if ('${{ inputs.local_peer }}') { $peers += ('${{ inputs.local_peer }}' -split ' ') }
           Write-Host "peers: $($peers -join ' ')"
           Start-Process -FilePath "$($env:ET_DIR)\easytier-core.exe" -ArgumentList @(
@@ -215,7 +243,7 @@ jobs:
             NET_SECRET="darling-free-net"
             PEERS="wss://easytier-web-example.zkf.workers.dev tcp://public.easytier.cn:11010"
           fi
-          PEERS="$PEERS wss://easytier-web-example.zkf.workers.dev"
+          PEERS="$PEERS wss://relay.darling02.de5.net"
           if [ -n '${{ inputs.local_peer }}' ]; then PEERS="$PEERS ${{ inputs.local_peer }}"; fi
           echo "peers: $PEERS"
           sudo -E $ET_BIN --network-name "$NET_NAME" --network-secret "$NET_SECRET" \
